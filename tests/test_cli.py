@@ -30,6 +30,8 @@ def test_build_end_to_end_on_csv_and_xlsx_gives_same_workbook(tmp_path, capsys):
     assert main(["build", str(src), "-o", str(tmp_path / "a.xlsx")]) == 0
     out = capsys.readouterr().out
     assert "months: 6  net revenue: 190.00  orders: 10  AOV: 23.50" in out
+    assert ("gross margin: 80.00  margin %: 42.1%  cost of goods: 110.00  "
+            "revenue with unit cost: 190.00  cost coverage: 100.0%") in out
 
     wb = Workbook()
     for line in src.read_text().splitlines():
@@ -56,6 +58,16 @@ def test_build_on_committed_real_sample(tmp_path, capsys):
     assert ("cancellation lines checked: 339  matched: 21  partly matched: 1  "
             "unmatched: 317  no customer ID: 0") in out
     assert "value without a matching sale: -6,642.62" in out
+    # the UCI file has no unit cost: margin is not available, and says why
+    assert "gross margin: not available: no cost data" in out
     wb = load_workbook(out_path, read_only=True)
     assert wb["Monthly"].max_row == 26  # 2009-12 .. 2011-12
+    assert wb["Dashboard"]["A17"].value == "Gross margin"
+    assert wb["Dashboard"]["B17"].value == "not available: no cost data"
+    assert wb["Monthly"]["Q2"].value == "not available: no cost data"
     assert wb["Clean Data"].max_row == 18324
+
+
+def test_validate_warns_about_product_lines_without_cost(capsys):
+    assert main(["validate", str(FIXTURES / "synthetic_partial_cost.csv")]) == 0
+    assert "  warning  W202: 3" in capsys.readouterr().out

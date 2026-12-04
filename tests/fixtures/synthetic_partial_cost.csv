@@ -1,0 +1,8 @@
+order_id,order_date,customer_id,product_id,description,quantity,unit_price,unit_cost,country
+O1,2024-01-04 10:00,A,P1,made-up product 1,2,10.00,6.00,UK
+O1,2024-01-04 10:00,A,POST,POSTAGE,1,5.00,2.00,UK
+O2,2024-01-09 11:00,B,P2,made-up product 2,3,4.00,,UK
+C1,2024-01-20 15:00,A,P1,made-up product 1,-1,10.00,6.00,UK
+O3,2024-02-07 09:30,C,P2,made-up product 2,5,4.00,,UK
+O4,2024-02-19 14:00,C,P3,made-up product 3,1,30.00,18.00,UK
+O5,2024-03-12 16:00,B,P2,made-up product 2,2,4.00,,UK

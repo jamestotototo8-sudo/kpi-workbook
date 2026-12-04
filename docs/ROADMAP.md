@@ -17,7 +17,7 @@ own tests; numbers go into the README only after the code has produced them.
 3. **Report cancellations without a matching sale** (done: `cancellations.py`, Unmatched Cancellations sheet)
    What: for each cancellation line, look for an earlier sale of the same product to the same customer; count unmatched cancellations and their value, and list them on a sheet. Why: in a period extract, a cancellation of a sale from before the period lowers revenue with no sale to offset. Done when: a fixture with a matched and an unmatched cancellation gives the hand-checked counts and values, and the UCI extract count is reported.
 
-4. **Gross margin and margin percentage when unit cost is supplied**
+4. **Gross margin and margin percentage when unit cost is supplied** (done: `monthly_margin` view, Monthly columns N-R, warning W202)
    What: SQL view and workbook formulas for cost of goods, gross margin and margin % per month; 'not available: no cost data' when the column is missing, and the share of revenue with cost when it is partly filled. Why: margin is a core KPI but must never be estimated. Done when: the synthetic fixture's hand-calculated margin matches in SQL and formulas, and the UCI build shows the not-available reason.
 
 5. **Repeat-customer rate with the share of revenue lacking a customer ID**

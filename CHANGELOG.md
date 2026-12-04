@@ -21,6 +21,12 @@ All notable changes to this project are listed here.
   partly matched and no-customer lines; the Dashboard, `validate` and `build`
   show the counts and the value without a matching sale (UCI extract: 317 of
   339 unmatched, -6,642.62).
+- Gross margin when unit cost is supplied: revenue with unit cost, cost of
+  goods, gross margin, margin % and cost coverage per month (Monthly columns
+  N-R, as formulas) and on the Dashboard, computed in SQL and reconciled.
+  Product lines without a cost are left out and get warning W202; coverage
+  states the share of gross sales the margin covers. Without any cost data the
+  cells read `not available: no cost data` (as on the UCI data).
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
@@ -28,6 +34,8 @@ All notable changes to this project are listed here.
   420,442.17 (was 420,300.15), orders 770 (was 782), AOV 550.74 (was 557.92).
 - The Monthly and Dashboard columns moved to make room for the new KPIs; the
   Clean Data sheet has a new `line_type` column.
+- The Dashboard data-quality block starts at row 24 (was 19) to make room for
+  the five margin rows; `reconcile` now compares 17 KPI cells per month.
 
 ## [0.1.0] - 2026-12-04
 

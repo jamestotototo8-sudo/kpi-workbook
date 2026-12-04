@@ -42,7 +42,9 @@ SALES_COLUMNS: tuple[Column, ...] = (
     Column("unit_price", True, "number",
            "Selling price per unit, before tax. Must be greater than 0.", "2.55"),
     Column("unit_cost", False, "number",
-           "Cost per unit. Optional; without it gross margin is shown as not available.",
+           "Cost per unit. Optional; without it gross margin is shown as 'not available: "
+           "no cost data'. Product lines left blank are kept out of margin (W202) and "
+           "the share of sales with a cost is shown beside it.",
            "1.40"),
     Column("country", False, "text", "Customer country, for reading only.",
            "United Kingdom"),

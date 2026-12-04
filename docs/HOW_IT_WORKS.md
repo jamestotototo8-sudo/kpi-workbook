@@ -1,12 +1,14 @@
 # How it works
 
 This page explains, without code, what the tool does to a sales sheet and how
-each number in the workbook is calculated. The examples use two small
+each number in the workbook is calculated. The examples use four small
 made-up files, invented for testing, so each figure can be checked with a
 calculator: `tests/fixtures/synthetic_kpi_lines.csv` (18 product lines),
-`tests/fixtures/synthetic_line_types.csv` (18 lines of every line type) and
+`tests/fixtures/synthetic_line_types.csv` (18 lines of every line type),
 `tests/fixtures/synthetic_cancellations.csv` (11 lines with matched and
-unmatched cancellations). The tests assert exactly these figures.
+unmatched cancellations) and `tests/fixtures/synthetic_partial_cost.csv`
+(7 lines where only some products have a unit cost). The tests assert exactly
+these figures.
 
 ## 1. The input: one row per invoice line
 
@@ -21,6 +23,7 @@ ones that matter for the numbers are:
 | customer_id | who bought; may be blank |
 | quantity | units; negative means goods came back (return or cancellation) |
 | unit_price | price per unit before tax |
+| unit_cost | what one unit cost the shop (optional); needed for gross margin |
 
 Files from other systems can be read through a column mapping. The UCI Online
 Retail II file uses `Invoice`, `InvoiceDate`, `Price` and so on, and
@@ -47,6 +50,7 @@ rejected, and the program stops if that does not add up.
 | E108 | exact duplicate of an earlier line | a copied row would double-count revenue |
 | E109 | cancellation order with a positive quantity | a cancellation must take money off, not add it |
 | W201 | customer_id blank (warning only) | the line still counts as revenue, but not for repeat customers |
+| W202 | unit_cost blank on a product line, in a file that has a unit_cost column (warning only) | the line still counts as revenue, but is left out of gross margin |
 
 On the committed UCI extract (18,969 real lines) the tool accepts 18,323 lines
 and rejects 646: 133 zero-price lines (E106) and 513 exact duplicates (E108).
@@ -221,7 +225,73 @@ row with zeros, so June is compared with May and not with April.
 Totals for the whole example: gross sales 235.00, returns -45.00, net revenue
 190.00, 10 orders, AOV 235.00 / 10 = 23.50.
 
-## 6. Computed twice: SQL and spreadsheet formulas
+## 6. Gross margin, only where the cost is known
+
+Revenue says how much came in; **gross margin** says how much of it is left
+after paying for the goods. It needs the cost of each unit, the `unit_cost`
+column. The tool never guesses a cost: a line without one is left out of the
+margin, and the workbook says how much of sales the margin covers.
+
+Only product lines count. Postage, fees and adjustments have no cost of goods
+in the data, so a cost typed on a postage line is ignored.
+
+**Revenue with unit cost** = the sum of amounts on product lines that have a
+unit cost.
+
+**Cost of goods** = quantity x unit cost on those same lines. A return has a
+negative quantity, so its cost comes back off: the goods went back on the
+shelf.
+
+**Gross margin** = revenue with unit cost - cost of goods.
+
+**Margin %** = gross margin / revenue with unit cost. It is `n/a` when that
+revenue is zero or negative: a month with only returns has no margin rate.
+
+**Cost coverage** = gross sales on product lines with a unit cost / gross
+sales. It is the share of sales the margin speaks for. At 100% the margin is
+the whole shop's; at 55.6% it describes just over half of sales, and the rest
+is unknown, not zero. Coverage uses gross sales (sold lines only) so it is
+always between 0% and 100%.
+
+Worked example, `synthetic_partial_cost.csv` (made up). P1 costs 6.00 and P3
+18.00; P2 has no cost on any line, and each P2 line gets warning W202.
+
+| month | line | amount | cost of goods | has cost? |
+|---|---|---|---|---|
+| Jan | O1 P1 2 x 10.00 | 20.00 | 2 x 6.00 = 12.00 | yes |
+| Jan | O1 POST 1 x 5.00 | 5.00 | (postage: ignored) | - |
+| Jan | O2 P2 3 x 4.00 | 12.00 | - | no |
+| Jan | C1 P1 -1 x 10.00 | -10.00 | -1 x 6.00 = -6.00 | yes |
+| Feb | O3 P2 5 x 4.00 | 20.00 | - | no |
+| Feb | O4 P3 1 x 30.00 | 30.00 | 18.00 | yes |
+| Mar | O5 P2 2 x 4.00 | 8.00 | - | no |
+
+- January: revenue with cost = 20.00 - 10.00 = 10.00, cost of goods
+  = 12.00 - 6.00 = 6.00, gross margin = 4.00, margin % = 4.00 / 10.00 = 40%.
+  Gross sales are 20.00 + 12.00 = 32.00, of which 20.00 has a cost, so
+  coverage = 20.00 / 32.00 = 62.5%.
+- February: revenue with cost 30.00, cost 18.00, margin 12.00, margin 40%,
+  coverage 30.00 / 50.00 = 60%.
+- March: only a P2 line. Revenue with cost 0, margin 0, margin % `n/a`,
+  coverage 0%.
+- Whole file: margin 16.00 on revenue with cost 40.00 (cost 24.00), margin
+  40%, coverage 50.00 / 90.00 = 55.6%.
+
+Why not use all product revenue (80.00) as the base? Margin 16.00 / 80.00
+would say 20%, as if the P2 goods had cost nothing to buy (or everything).
+Leaving them out and stating coverage is the honest answer.
+
+On `synthetic_kpi_lines.csv` every line has a cost, so coverage is 100%:
+January cost of goods = 2 x 6.00 + 1 x 3.00 + 3 x 6.00 + 4 x 1.00 - 1 x 6.00
+= 31.00, margin 55.50 - 31.00 = 24.50, margin % 44.1%. Whole file: cost
+110.00, margin 80.00 on 190.00, 42.1%.
+
+**When there is no cost at all**, as in the UCI data, the five margin cells on
+Monthly and Dashboard read `not available: no cost data`, and `build` prints
+`gross margin: not available: no cost data`. They are not 0 and not 100%:
+both would be invented numbers.
+
+## 7. Computed twice: SQL and spreadsheet formulas
 
 The tool calculates each KPI in SQL (an in-memory SQLite database) and also
 writes the workbook so that Excel or Google Sheets calculates it again with
@@ -229,7 +299,10 @@ ordinary formulas:
 
 - **Clean Data**: one row per accepted line, with its `line_type`. `amount`
   is `=quantity*unit_price`. `order_count` is 1 on the first sold product line
-  of each order in a month, else 0, so adding it up counts orders.
+  of each order in a month, else 0, so adding it up counts orders. When the
+  file has costs, `cost_amount` is `=IF(ISNUMBER(unit_cost),quantity*unit_cost,"")`
+  and `amount_with_cost` is `=IF(ISNUMBER(unit_cost),amount,"")`; the empty
+  text on lines without a cost is skipped by SUMIFS.
 - **Monthly**: gross sales is
   `=SUMIFS(amount, month, this month, line_type, "product", quantity, ">0")`,
   returns the same with `"<0"`, product revenue `=gross+returns`, postage
@@ -237,7 +310,12 @@ ordinary formulas:
   discounts, adjustments, fees and test lines; net revenue `=product revenue +
   postage + discounts + adjustments`, orders `=SUMIFS(order_count, month,
   this month)`, AOV `=IF(orders=0,"n/a",gross/orders)` and growth
-  `=IF(previous net<=0,"n/a",net/previous net-1)`.
+  `=IF(previous net<=0,"n/a",net/previous net-1)`. Revenue with unit cost is
+  `=SUMIFS(amount_with_cost, month, this month, line_type, "product")`, cost
+  of goods the same over `cost_amount`, gross margin `=revenue with cost -
+  cost of goods`, margin % `=IF(revenue with cost<=0,"n/a",margin/revenue with
+  cost)` and coverage `=IF(gross=0,"n/a",SUMIFS(amount_with_cost, month, this
+  month, line_type, "product", quantity, ">0")/gross)`.
 - **Line Types**: lines `=COUNTIF(line_type, this type)` and amount
   `=SUMIFS(amount, line_type, this type)`.
 - **Dashboard**: totals add up the Monthly sheet.
@@ -250,41 +328,45 @@ tool holds formulas but no results, so the check first opens it in LibreOffice
 without a window, recalculates everything and saves a calculated copy. Then it
 reads each KPI cell and compares it with the SQL number:
 
-- Monthly: 12 cells per month (gross sales, returns, product revenue,
+- Monthly: 17 cells per month (gross sales, returns, product revenue,
   postage, discounts, adjustments, net revenue, orders, AOV, growth, fees,
-  test lines). The example has 6 months, so 72 cells.
-- Dashboard: the same 12 KPIs for the whole period (growth: the latest month).
+  test lines, revenue with unit cost, cost of goods, gross margin, margin %,
+  cost coverage). The example has 6 months, so 102 cells.
+- Dashboard: the same 17 KPIs for the whole period (growth: the latest month).
 - Line Types: lines and amount for each of the 6 types, 12 cells.
-  In total 72 + 12 + 12 = 96 cells.
+  In total 102 + 17 + 12 = 131 cells.
 - Two numbers match when they differ by at most 0.005, half a penny. Adding
   thousands of amounts with decimals can leave tiny rounding differences such
   as 0.000000000003; those are not real disagreements. A difference of one
   penny is.
 - `n/a` matches only `n/a`. If SQL says April's AOV is undefined (no orders)
   and the workbook shows 0, that is a mismatch: the formula would be hiding
-  a missing value.
+  a missing value. Without cost data the margin cells must say
+  `not available: no cost data`; a bare `n/a` or a 0 there is a mismatch.
 - Every cell of every sheet is also checked for spreadsheet errors: `#REF!`
   (a formula points at a cell that does not exist), `#DIV/0!` (division by
   zero) and `#VALUE!` (arithmetic on text).
 
 In the example, January's gross sales cell calculates to 65.50 and SQL says
-65.50; AOV 65.50 / 3 = 21.83 in both; May's growth is `n/a` in both. All 96
-cells match and no error cells are found. On the line-type example all 48
-cells match (2 months x 12 + 12 + 12), so each line landed in the same column
-in SQL and in the workbook. On the UCI extract all 324 cells match
-(25 months x 12 + 12 + 12). If any cell differs, the command lists it and ends
-with exit code 4, so CI fails.
+65.50; AOV 65.50 / 3 = 21.83 in both; May's growth is `n/a` in both;
+January's gross margin is 24.50 in both. All 131 cells match and no error
+cells are found. On the line-type example all 63 cells match
+(2 months x 17 + 17 + 12), so each line landed in the same column in SQL and
+in the workbook. On the partly costed example all 80 match (3 x 17 + 17 + 12).
+On the UCI extract all 454 cells match (25 months x 17 + 17 + 12), the 130
+margin cells among them each reading `not available: no cost data`. If any
+cell differs, the command lists it and ends with exit code 4, so CI fails.
 
-## 7. Safety of text cells
+## 8. Safety of text cells
 
 A cell that starts with `=`, `+`, `-` or `@` would normally be read by Excel as
 a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
-## 8. What the tool does not do yet
+## 9. What the tool does not do yet
 
-Gross margin, repeat-customer rate, the cash view, charts, unusual-month flags
+Repeat-customer rate, the cash view, charts, unusual-month flags
 and the test of the flag rules on Census data are planned in
 `docs/ROADMAP.md`. They are not in this version, and no result for them is
 claimed.
