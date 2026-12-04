@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0",
+  "input": "data/sample/online_retail_ii_sample.csv",
+  "repeats": 5,
+  "python": "3.12.14",
+  "machine": "Darwin arm64",
+  "median_seconds": {
+    "read": 0.024,
+    "validate_clean": 0.221,
+    "sql_kpis": 0.079,
+    "workbook": 1.346,
+    "total": 1.677
+  },
+  "lines_per_second": 11313,
+  "result": {
+    "rows_read": 18969,
+    "accepted": 18323,
+    "rejected": 646,
+    "rejected_by_code": {
+      "E106": 133,
+      "E108": 513
+    },
+    "warnings_by_code": {
+      "W201": 3714
+    },
+    "months": 25,
+    "net_revenue": 420300.15,
+    "orders": 782,
+    "aov": 557.92
+  }
+}
