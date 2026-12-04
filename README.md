@@ -42,7 +42,15 @@ revenue number nobody can trace back to the lines it came from.
    quantities, zero or negative prices, exact duplicates, cancellations with a
    positive quantity, missing values). A failing row goes to a Rejected Rows
    sheet with an error code and a fix. Rows read must equal rows accepted plus
-   rows rejected, or the program stops.
+   rows rejected, or the program stops. Four habits of exports from European
+   or till (POS) systems get their own code instead of a guess: an order date
+   after the run date (E112; `--run-date`, default today), before a stated
+   `--from` date (E113), a date sent as an Excel serial number such as
+   `45352` (E114; the message says it would be 2024-03-01 in Excel's 1900
+   date system, but it is not converted because files using the 1904 system
+   differ by 1,462 days), and a price written with a decimal comma such as
+   `2,50` (E115; `1,234` stays E104, since it is one thousand two hundred
+   and thirty-four in the UK).
 3. **Line types.** Each accepted line is labelled product, postage, discount,
    adjustment, fee or test from its product_id (UCI codes such as `POST`,
    `DOT`, `D`, `M`, `BANK CHARGES`, `AMAZONFEE`, `TEST001`). Postage,
@@ -125,7 +133,7 @@ revenue number nobody can trace back to the lines it came from.
    sheet, Summary, prints on one portrait page: the headline KPIs and data
    quality as references to the Dashboard cells (`=Dashboard!B5` for net
    revenue), and how many months each flag rule calls unusual, read from the
-   Flags sheet. The last sheet, Definitions, has one row for each of 77
+   Flags sheet. The last sheet, Definitions, has one row for each of 81
    terms: every Dashboard KPI and Monthly column, the three flag rules and
    their results, the data-quality counts, every validation code and line
    type, each with where it is in the workbook, its definition, when it is
@@ -505,6 +513,9 @@ Requires Python 3.10 or newer.
                                                        # with an Expenses sheet in the same
                                                        # file: cash in, cash out and balance
     kpi-workbook build my_sales.csv --expenses my_expenses.csv --opening-balance 2500 -o kpis.xlsx
+    kpi-workbook validate my_sales.csv --from 2024-01-01
+                                                       # lines before 1 January are rejected
+                                                       # (E113); after today, E112
     kpi-workbook build my_sales.csv -o kpis.xlsx --export-csv out/csv
                                                        # also clean_data.csv, rejected_rows.csv
                                                        # and summary.csv
@@ -557,6 +568,14 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   cannot be entered (E110 rejects negative amounts). Expenses must lie
   inside the sales period (E111), so rent paid on the 1st of a month whose
   first sale is on the 3rd needs `--period-start`.
+- E112 to E115 refuse rather than repair. A file whose dates are all Excel
+  serials, or whose prices all use decimal commas, is rejected row by row
+  until it is exported again with dates and dots. On the real UCI data none
+  of them fire (the full 2009-2010 and 2010-2011 sheets reject only E106,
+  E107, E108 and E109), so their only test is the made-up fixture.
+  `--from` also removes the earlier sales a later cancellation could match:
+  on the UCI extract `--from 2010-01-01` rejects 362 December 2009 lines
+  (E113) and matched cancellations fall from 21 to 18.
 - Without a stated period, a month counts as partial when the first sale is
   after its 1st or the last sale before its last day. A shop that sold nothing
   on 1 January would see a whole January marked partial; state the period

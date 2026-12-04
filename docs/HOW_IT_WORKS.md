@@ -56,12 +56,37 @@ rejected, and the program stops if that does not add up.
 | E109 | cancellation order with a positive quantity | a cancellation must take money off, not add it |
 | E110 | expense amount zero or negative (Expenses sheet) | an expense is money paid out; a refund typed as -5.00 would quietly add cash |
 | E111 | expense date outside the data period (Expenses sheet) | the cash view has no month to put it in |
+| E112 | order date after the run date | a sale cannot happen in the future; often a wrong year or swapped day and month |
+| E113 | order date before the `--from` date | the line belongs to an earlier report |
+| E114 | date sent as an Excel serial number, such as `45352` | the number is a date only if you know which date system the file used |
+| E115 | number with a decimal comma, such as `2,50` | `2,50` is 2.50 in Germany, but `1,234` is 1,234 in the UK, so the tool does not guess |
 | W201 | customer_id blank (warning only) | the line still counts as revenue, but not for repeat customers |
 | W202 | unit_cost blank on a product line, in a file that has a unit_cost column (warning only) | the line still counts as revenue, but is left out of gross margin |
 
+**Dates and numbers from other systems (E112 to E115).** Worked example, the
+made-up file `tests/fixtures/synthetic_strict_rows.csv` checked with
+`kpi-workbook validate tests/fixtures/synthetic_strict_rows.csv --run-date
+2024-06-30 --from 2024-01-01`:
+
+- `2024-07-01` is one day after the run date: E112. `2024-06-30 18:00` is on
+  the run date and is kept.
+- `2023-12-31` is one day before `--from`: E113. `2024-01-01` is kept.
+- `45352` in the date column is E114. Excel stores a date as the number of
+  days since 30 December 1899, so 45292 is 1 January 2024 and 45352 is 60
+  days later (31 in January, 29 in February 2024), 1 March 2024. The message
+  shows that reading, but the row is not used: a Mac file using Excel's 1904
+  date system would mean a date 1,462 days later. Only numbers from 25569
+  (1970-01-01) to 73050 (2099-12-31) are read as serials; `20240305` is
+  E102.
+- `2,50` as a price and `1,00` as a cost are E115. `1,234` is E104, because
+  with three digits after the comma it is a UK thousands separator.
+
+10 rows read = 3 accepted + 7 rejected, as always.
+
 Rows of the optional Expenses sheet (section 9) are checked the same way:
 a blank date, category or amount is E101, an unreadable date E102, an amount
-that is not a number E104, a row identical to an earlier one E108, plus E110
+that is not a number E104 (E115 with a decimal comma), a date sent as a
+serial number E114, a row identical to an earlier one E108, plus E110
 and E111 above. Expense rows read = accepted + rejected too, and rejected
 expense rows are listed on the same Rejected Rows sheet.
 
@@ -933,7 +958,7 @@ rejected, 317 cancellation lines without a matching sale (-6,642.62), and
 17 of 23, 9 of 12 and 2 of 6 testable months unusual under the three rules,
 19 of 25 months flagged by at least one.
 
-**Definitions** is the last sheet: one row per term, 77 in all. Every KPI
+**Definitions** is the last sheet: one row per term, 81 in all. Every KPI
 on the Dashboard, the data period, the cash terms, the three flag rules and
 their five results, the data-quality counts and cancellation statuses, every
 validation code and every line type. Each row gives:

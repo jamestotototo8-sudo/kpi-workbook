@@ -5,6 +5,14 @@ All notable changes to this project are listed here.
 ## [Unreleased]
 
 ### Added
+- Four validation codes for exports from European or till systems, each with
+  the row, column and a fix: E112 order date after the run date
+  (`--run-date`, default today), E113 order date before the new `--from`
+  date, E114 a date sent as an Excel serial number (shown with its 1900
+  date-system reading, never converted), E115 a price, cost or expense amount
+  with a decimal comma such as `2,50` (`1,234` stays E104). None of them
+  fires on the UCI extract or the full UCI sheets; the Definitions sheet now
+  has 81 rows.
 - `build --export-csv DIR` writes clean_data.csv (accepted lines),
   rejected_rows.csv (as the Rejected Rows sheet) and summary.csv (data
   quality, period and every SQL total, with the reason where a KPI is not
