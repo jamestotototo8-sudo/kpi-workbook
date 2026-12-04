@@ -38,7 +38,7 @@ own tests; numbers go into the README only after the code has produced them.
 10. **Evaluate the flag rules on the Census Monthly Retail Trade series** (done: `rule_eval.py`, `kpi-workbook evaluate-rules`, docs/RULE_EVALUATION.md)
    What: rule_eval.py and `kpi-workbook evaluate-rules` run each rule on the 14 committed Census series (1992-2026) and report flags per 100 months, share of flags on recurring seasonal months, and whether March-April 2020 are caught. Write docs/RULE_EVALUATION.md with whatever the result is. Why: the default rule should rest on evidence. Done when: tests on a small hand-made series pass and the measured table is in the README.
 
-11. **Native Excel charts on the Dashboard**
+11. **Native Excel charts on the Dashboard** (done: `add_charts` in workbook.py, Monthly column AH, tests/test_charts.py)
    What: openpyxl bar chart of monthly net revenue and line chart of MoM growth, referencing the Monthly sheet so they update with the formulas. Why: the owner reads the trend at a glance. Done when: tests assert the chart types, series references and titles, and the file opens in LibreOffice without repair.
 
 12. **One-page Summary sheet and a Definitions sheet**

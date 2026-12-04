@@ -5,6 +5,12 @@ All notable changes to this project are listed here.
 ## [Unreleased]
 
 ### Added
+- Two native Excel charts on the Dashboard, reading the Monthly sheet so
+  they redraw with the formulas: a bar chart of net revenue by month (partial
+  months lighter) and a line chart of month-over-month growth. The line reads
+  a new Monthly column AH (`mom_growth_chart`: growth, or `#N/A` where it is
+  `n/a`), so a month without growth has no point instead of a false 0%.
+  `reconcile` checks that column against SQL and accepts `#N/A` only there.
 - `kpi-workbook reconcile`: recalculates the built workbook in LibreOffice
   (headless) and compares every Monthly and Dashboard KPI cell with the SQL
   result within 0.005, and reports any `#REF!`, `#DIV/0!` or `#VALUE!` cell.

@@ -11,7 +11,7 @@ Sheets:
                 whether the month is full or partial (from the period dates on
                 the Dashboard). Growth is n/a when either month is partial.
                 Then the cash view: cash in, cash out, net cash flow, opening
-                and closing balance. The last column, flags, counts the rules
+                and closing balance. Column AG, flags, counts the rules
                 that call the month unusual (a formula over the Flags sheet);
                 conditional formatting highlights the month, its net revenue
                 and that count when it is above 0. After it, mom_growth_chart
@@ -318,7 +318,8 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
     W its share of net revenue, X year-over-year growth, Y days in month,
     Z days the data period covers, AA 'full' or 'partial', AB cash in,
     AC cash out, AD net cash flow, AE opening balance, AF closing balance,
-    AG flags (how many rules list the month on the Flags sheet).
+    AG flags (how many rules list the month on the Flags sheet), AH growth for
+    the Dashboard chart (K, or #N/A where K is n/a).
 
     Without cost data N to R hold the text 'not available: no cost data'."""
     _header(ws, MONTHLY_HEADERS)

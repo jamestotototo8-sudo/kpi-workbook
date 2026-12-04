@@ -17,7 +17,8 @@ unusual-month flag rules (month over month, year over year, and a median/MAD
 test on the year-over-year change) are written to a Flags sheet with the rule
 and the numbers beside each flagged month, and highlighted on Monthly;
 `kpi-workbook evaluate-rules` measures the three rules on 35 years of US
-Census retail sales. Charts are planned in `docs/ROADMAP.md`.
+Census retail sales. The Dashboard has two native Excel charts, net revenue
+by month and month-over-month growth, drawn from the Monthly sheet.
 
 ## Problem
 
@@ -86,6 +87,13 @@ revenue number nobody can trace back to the lines it came from.
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet (filtered by
    month and line type), and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
+   Beside the Dashboard KPIs, a bar chart shows net revenue by month (Monthly
+   column H; a partial month's bar is lighter, so a 9-day December does not
+   read as a collapse) and a line chart shows month-over-month growth. Both
+   charts point at Monthly cell ranges, so they redraw when the formulas do.
+   A chart draws the text `n/a` as 0, which would put a false 0% point on
+   the line, so growth is read from a chart column (Monthly AH) that repeats
+   column K with `#N/A` where growth is `n/a`: that month has no point.
 11. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
@@ -395,10 +403,13 @@ The table was measured before the cash view was added. With the five cash
 cells (cash in, cash out, net cash flow, opening and closing balance) a month
 has 31 KPI cells and the Dashboard 29, so `reconcile` compares 816 cells on the
 UCI extract (25 x 31 + 29 + 12), 134 on the made-up cash files, and 227, 103,
-134, 165 and 506 on the five fixtures above. Those recalculations run in CI;
-LibreOffice is not installed on the machine this change was made on, so they
-were not repeated here. Without expense data the cash cells after cash in
-must give the reason, as the margin cells do.
+134, 165 and 506 on the five fixtures above. Re-run with LibreOffice
+26.8.3 after the charts were added, every one of those cells matched with 0
+error cells (UCI extract 816 of 816, recalculated in 1.9 seconds; the cash
+example 134 of 134). Without expense data the cash cells after cash in
+must give the reason, as the margin cells do. The chart column (Monthly AH)
+is not counted as a KPI cell: `reconcile` checks it separately, and `#N/A`
+there is accepted only in a month whose growth SQL leaves undefined.
 
 Speed, from `python benchmarks/bench.py` (median of 5 runs, Python 3.12.14,
 macOS on Apple silicon; full output in `benchmarks/results.json`):
@@ -454,7 +465,13 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 - Only revenue, orders, AOV, month-over-month and year-over-year growth,
   gross margin, the repeat-customer rate and the cash view exist so far.
-  Charts are not built yet, and no result is claimed for them.
+- The two charts are checked by tests on their type, title and cell ranges,
+  and by opening and re-saving the file in LibreOffice. Nobody has looked at
+  them in Excel or Google Sheets for this release. Their look is fixed when
+  the file is built: the lighter partial-month bars follow the period given
+  to `build`, not later edits to the Dashboard period cells. LibreOffice
+  joins the line across an `n/a` month; Excel and Google Sheets may draw it
+  the same way or leave a gap, depending on their settings.
 - The unusual-month flags on the Flags sheet are values computed when the
   workbook is built, not formulas: editing a sales line in the workbook does
   not move them, and `reconcile` does not check them (it checks the net
@@ -490,7 +507,7 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   installer from libreoffice.org; set `KPI_WORKBOOK_SOFFICE` if it is not on the
   PATH). The formulas are recalculated by LibreOffice only. They use just
   `SUM`, `SUMIFS`, `COUNTIF`, `IF`, `OR`, `AND`, `ISNUMBER`, `ISBLANK`, `MIN`,
-  `MAX`, `DATE`, `DAY`, `VALUE`, `LEFT` and `RIGHT`, which Excel and Google
+  `MAX`, `DATE`, `DAY`, `VALUE`, `LEFT`, `RIGHT` and `NA`, which Excel and Google
   Sheets also support, but no automatic check runs in Excel or Google Sheets.
 - Line types are set from a fixed table of product_id codes taken from the
   UCI file. Another shop's export with its own postage or fee codes is read as
