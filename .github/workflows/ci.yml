@@ -36,6 +36,8 @@ jobs:
         run: kpi-workbook reconcile tests/fixtures/synthetic_cash_sales.csv --expenses tests/fixtures/synthetic_cash_expenses.csv --period-start 2024-01-01 --period-end 2024-03-31 --opening-balance 500
       - name: Unusual-month flags on the real UCI extract
         run: python -m kpi_workbook.flags data/sample/online_retail_ii_sample.csv --mapping uci
+      - name: Evaluate the flag rules on the Census retail series
+        run: kpi-workbook evaluate-rules --summary-only
       - name: Benchmark
         run: python benchmarks/bench.py --repeats 3 --output out/bench.json
       - uses: actions/upload-artifact@v4

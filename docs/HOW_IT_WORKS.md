@@ -633,8 +633,7 @@ The obvious rule, "flag any month more than 25% up or down on the month
 before", fires every November and every January in a seasonal business:
 those swings happen every year and are not news. The tool therefore has three
 rules, each stated in one sentence, so their results can be compared (the
-comparison on 34 years of US Census retail data is the next step in
-`docs/ROADMAP.md`). They are in `flags.py` and look at monthly net revenue.
+comparison on 35 years of US Census retail data is section 13). They are in `flags.py` and look at monthly net revenue.
 
 | rule | a month is unusual when | needs |
 |---|---|---|
@@ -706,7 +705,7 @@ month over month flags 17 of the 23 months it can test, year over year 9 of
 December 2011 is partial and is not tested by any rule. The extract keeps 1
 invoice in 50, so its months swing far more than the shop did; these counts
 show the rules running on real rows, not which rule is best. That is the job
-of the Census comparison.
+of the Census comparison in section 13.
 
 **In the workbook.** The Flags sheet has one row per unusual month and rule,
 with everything needed to redo the check by hand: the month and its net
@@ -742,8 +741,66 @@ defaults, not tuned to any shop. Year-over-year rules compare the same
 calendar month, so Easter moving between March and April, or a month with
 one more weekend, can still look unusual.
 
-## 13. What the tool does not do yet
+## 13. Which flag rule to trust: a test on 35 years of US retail sales
 
-Charts and the test of the flag rules on Census data are planned in
-`docs/ROADMAP.md`. They are not in this version, and no result for them is
-claimed.
+**Why it matters.** Three rules give three different lists of unusual
+months. Picking one because it sounds clever is not good enough: the choice
+should come from seeing how each behaves on real sales over many years.
+`kpi-workbook evaluate-rules` runs all three, with their default limits, on
+the 14 Census Monthly Retail Trade series in `data/sample/census_mrts_nsa.csv`
+(total US retail and 13 kinds of business, 1992-01 to 2026-09, not
+seasonally adjusted) and measures three things for each rule.
+
+| measure | how it is worked out | what a good rule shows |
+|---|---|---|
+| flags per 100 months | flagged months / months the rule could test x 100 | few: each flag costs the owner time |
+| share on recurring seasonal months | a calendar month is recurring when the rule flags it in more than half of the years it tested it (at least 3 years); share = flags on such months / all flags | near 0%: a flag every December is the season, not news |
+| March and April 2020 caught | is the month flagged, in how many of the 14 series | many: the COVID-19 closures were a real shock |
+
+**Worked example** (made up, in `tests/test_rule_eval.py`). 2021-01 to
+2024-12: 100 every month, each December 150, and 2024-03 a shock at 50.
+
+- Month over month tests 47 months (the first has no month before). It
+  flags the 4 Decembers (+50%), the 3 Januaries after them (100 / 150 - 1 =
+  -33.3%), the shock (-50%) and the April after it (+100%): 9 flags,
+  9 / 47 x 100 = 19.1 per 100 months. December is flagged in 4 of 4 years
+  and January in 3 of 3, so both are recurring and 7 of the 9 flags
+  (77.8%) are seasonal. Both shock months are caught.
+- Year over year tests 36 months (from 2022-01). Every December is 150
+  against 150, so only 2024-03 (50 / 100 - 1 = -50%) is flagged: 1 flag,
+  2.8 per 100, none seasonal. April 2024 is 100 against 100: not caught.
+- Median / MAD tests 30 months (from 2022-07, after 6 changes). All earlier
+  changes are 0, so median 0 and MAD 0, floored at 0.01; 2024-03 scores
+  0.6745 x (-0.50 - 0) / 0.01 = -33.7: flagged. 1 flag, 3.3 per 100.
+
+**The result on the Census series** (full tables in
+[RULE_EVALUATION.md](RULE_EVALUATION.md)):
+
+| rule | flags per 100 months | flags on recurring seasonal months | March 2020 caught | April 2020 caught |
+|---|---|---|---|---|
+| month over month, 25% | 6.7 | 263 of 390 (67.4%) | 2 of 14 series | 5 of 14 |
+| year over year, 25% | 2.0 | 0 of 116 | 4 of 14 | 9 of 14 |
+| median / MAD, 3.5 | 4.1 | 0 of 230 | 8 of 14 | 12 of 14 |
+
+How to explain it in one breath: month over month is mostly the calendar
+(two flags in three are a January or December that is flagged nearly every
+year) and it misses the 2020 shock in most series. Year over year removes
+the season and flags least, but a fixed 25% is too wide for a big, steady
+total (US retail was 19.01% below the year before in April 2020 and is not
+flagged) and too narrow for a jumpy one (gasoline stations: 11.4 flags per
+100 months). Median / MAD also removes the season and measures each series
+against its own usual year-over-year change, so it caught the 2020 shock in
+the most series; 189 of its 230 flags fall in 2008-2009 (the recession) and
+2020-2021. On this evidence median / MAD is the better default on long
+files, with year over year as the plain check beside it. The workbook still
+shows all three rules.
+
+**What this test does not show.** It uses national totals, which are far
+smoother than one shop's sales; 2020 is the only shock tested by name; and
+median / MAD needs 18 months of history, so a shop with a shorter file gets
+only the month-over-month rule.
+
+## 14. What the tool does not do yet
+
+Charts are planned in `docs/ROADMAP.md`. They are not in this version, and
+no result for them is claimed.
