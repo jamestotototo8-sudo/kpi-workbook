@@ -2,7 +2,10 @@
 
 Sheets:
 - Dashboard     headline KPIs (formulas over Monthly), the stated opening
-                balance and the cash totals, and data-quality counts
+                balance and the cash totals, and data-quality counts; beside
+                them two native charts that read the Monthly sheet: a bar
+                chart of net revenue by month (partial months in a lighter
+                colour) and a line chart of month-over-month growth
 - Monthly       one row per calendar month; every KPI column is a formula,
                 including the days of the month the data period covers and
                 whether the month is full or partial (from the period dates on
@@ -11,7 +14,9 @@ Sheets:
                 and closing balance. The last column, flags, counts the rules
                 that call the month unusual (a formula over the Flags sheet);
                 conditional formatting highlights the month, its net revenue
-                and that count when it is above 0.
+                and that count when it is above 0. After it, mom_growth_chart
+                repeats month-over-month growth for the chart, with #N/A where
+                growth is n/a, so the chart leaves a gap instead of a 0%.
 - Flags         each unusual month under each of the three rules in flags.py,
                 with the month it was compared with, the numbers that
                 triggered it and the rule written out in full; below it, how
@@ -44,9 +49,12 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.cell.cell import Cell
+from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.marker import DataPoint
+from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Font, PatternFill
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 from .cancellations import (MATCHED, NO_CUSTOMER, PARTLY, UNMATCHED, CancellationReport,
                             match_cancellations)
@@ -79,6 +87,14 @@ FLAG_COLUMN = "AG"  # Monthly: number of rules that call the month unusual
 # Monthly columns highlighted when a month is flagged: month, net revenue, flags
 FLAG_HIGHLIGHT_COLUMNS = ("A", "H", FLAG_COLUMN)
 NO_FLAGS = "No month is unusual under any of the three rules."
+# Monthly: month-over-month growth for the chart, #N/A where growth is n/a.
+# A line chart draws text such as "n/a" as 0 (a fake 0% month); #N/A is a gap.
+CHART_GROWTH_COLUMN = "AH"
+NET_REVENUE_COLUMN, MOM_GROWTH_COLUMN = "H", "K"
+REVENUE_CHART_TITLE = "Net revenue by month (lighter bars: partial months)"
+GROWTH_CHART_TITLE = "Month-over-month growth of net revenue (full months only)"
+REVENUE_CHART_ANCHOR, GROWTH_CHART_ANCHOR = "E4", "E22"
+BAR_COLOUR, PARTIAL_BAR_COLOUR = "1F4E79", "F4B183"
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
                  "product_id", "description", "line_type", "quantity", "unit_price",
@@ -94,7 +110,7 @@ MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postag
                    "repeat_customers", "repeat_rate", "revenue_no_customer",
                    "no_customer_share", "yoy_growth", "days_in_month", "days_covered",
                    "month_status", "cash_in", "cash_out", "net_cash_flow",
-                   "opening_balance", "closing_balance", "flags"]
+                   "opening_balance", "closing_balance", "flags", "mom_growth_chart"]
 FLAG_HEADERS = ["month", "rule", "net_revenue", "compared_with", "compared_value", "change",
                 "median", "mad", "score", "limit", "numbers", "rule_text"]
 FLAG_COUNT_HEADERS = ["rule", "unusual", "normal", "not enough history", "not comparable",
@@ -365,6 +381,8 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         ws.cell(r, 27, f'=IF(Z{r}<Y{r},"partial","full")')
         _write_cash(ws, r, last_expense_row, has_expenses, has_opening)
         ws[f"{FLAG_COLUMN}{r}"] = f"=COUNTIF(Flags!$A$2:$A${max(last_flag_row, 2)},A{r})"
+        ws[f"{CHART_GROWTH_COLUMN}{r}"] = f"=IF(ISNUMBER(K{r}),K{r},NA())"
+        ws[f"{CHART_GROWTH_COLUMN}{r}"].number_format = PERCENT
         if m.partial:
             for c in (1, 27):
                 ws.cell(r, c).fill = PARTIAL_FILL
@@ -373,7 +391,7 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         for c in (11, 17, 18, 21, 23, 24):
             ws.cell(r, c).number_format = PERCENT
     widths = (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14, 17, 14, 13, 11, 13, 11, 17,
-              12, 20, 18, 11, 13, 13, 13, 12, 12, 14, 16, 16, 8)
+              12, 20, 18, 11, 13, 13, 13, 12, 12, 14, 16, 16, 8, 18)
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     if months:
@@ -661,6 +679,67 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
     ws.column_dimensions["C"].width = 80
 
 
+def _monthly_ref(monthly_ws, col: str, last_month_row: int, header: bool) -> Reference:
+    c = column_index_from_string(col)
+    return Reference(monthly_ws, min_col=c, max_col=c, min_row=1 if header else 2,
+                     max_row=last_month_row)
+
+
+def _show_axes(chart, value_format: str) -> None:
+    # openpyxl 3.1 leaves <c:delete> unset and Excel then hides both axes
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+    chart.y_axis.number_format = value_format
+    chart.legend = None
+    chart.width, chart.height = 22, 8
+
+
+def add_charts(dashboard, monthly_ws, months: list[MonthKpi]) -> None:
+    """Two native charts on the Dashboard. Their series are cell ranges on
+    Monthly, so they redraw whenever the formulas there recalculate.
+
+    - bar chart of net revenue (Monthly column H) by month (column A); a
+      partial month's bar is lighter so a 9-day December is not read as a
+      collapse
+    - line chart of month-over-month growth from Monthly column AH, which is
+      column K with #N/A for n/a: the line has a gap there instead of a 0%
+      point (a chart draws text as 0)
+
+    No months, no charts."""
+    if not months:
+        return
+    last = len(months) + 1
+    months_ref = _monthly_ref(monthly_ws, "A", last, header=False)
+
+    bar = BarChart()
+    bar.type = "col"
+    bar.title = REVENUE_CHART_TITLE
+    bar.y_axis.title = "Net revenue"
+    bar.add_data(_monthly_ref(monthly_ws, NET_REVENUE_COLUMN, last, header=True),
+                 titles_from_data=True)
+    bar.set_categories(months_ref)
+    series = bar.series[0]
+    series.graphicalProperties = GraphicalProperties(solidFill=BAR_COLOUR)
+    for i, m in enumerate(months):
+        if m.partial:
+            series.dPt.append(DataPoint(idx=i, invertIfNegative=False,
+                                        spPr=GraphicalProperties(solidFill=PARTIAL_BAR_COLOUR)))
+    _show_axes(bar, "#,##0")
+    dashboard.add_chart(bar, REVENUE_CHART_ANCHOR)
+
+    line = LineChart()
+    line.title = GROWTH_CHART_TITLE
+    line.y_axis.title = "Growth on the month before"
+    line.add_data(_monthly_ref(monthly_ws, CHART_GROWTH_COLUMN, last, header=True),
+                  titles_from_data=True)
+    line.set_categories(months_ref)
+    line.series[0].marker.symbol = "circle"
+    line.series[0].graphicalProperties.line.solidFill = BAR_COLOUR
+    line.display_blanks = "gap"
+    _show_axes(line, "0%")
+    dashboard.add_chart(line, GROWTH_CHART_ANCHOR)
+
+
 def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path,
                    source_name: str = "", period: Period | None = None,
                    expenses: ExpenseResult | None = None,
@@ -701,6 +780,7 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     _write_cancellations(cancellations_ws, cancellations)
     _write_dashboard(dashboard, result, last_month, source_name, cancellations, cost_data,
                      last_clean, period, expenses, has_expenses, opening_balance)
+    add_charts(dashboard, monthly_ws, months)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
