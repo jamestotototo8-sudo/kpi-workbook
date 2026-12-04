@@ -41,10 +41,14 @@ def _rows_from_iter(sheet_name: str, it, mapping: dict[str, str]) -> RawSheet:
 
 
 def read_sheet(path: str | Path, mapping: str = "template",
-               sheet: str | None = None) -> RawSheet:
-    """Read the first sheet (or the named one) of an .xlsx, or a UTF-8 CSV."""
+               sheet: str | None = None,
+               column_map: dict[str, str] | None = None) -> RawSheet:
+    """Read the first sheet (or the named one) of an .xlsx, or a UTF-8 CSV.
+
+    `column_map` (file header -> template name) replaces the named mapping;
+    the Expenses sheet is read with template.EXPENSE_MAPPING."""
     path = Path(path)
-    column_map = MAPPINGS[mapping]
+    column_map = column_map or MAPPINGS[mapping]
     suffix = path.suffix.lower()
     if suffix == ".csv":
         with path.open(newline="", encoding="utf-8-sig") as fh:

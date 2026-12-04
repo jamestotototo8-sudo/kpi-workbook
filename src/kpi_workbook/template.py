@@ -1,4 +1,7 @@
-"""The documented sales template: which columns a sheet must have and what they mean.
+"""The documented template: which columns a sheet must have and what they mean.
+
+The Sales sheet is required. The Expenses sheet is optional: without it the
+cash view shows cash in only, and cash out and the balance are 'not available'.
 
 A file is in the template when its first row holds these column names (any
 order, case and surrounding spaces ignored). Files exported from other systems
@@ -50,7 +53,27 @@ SALES_COLUMNS: tuple[Column, ...] = (
            "United Kingdom"),
 )
 
+EXPENSE_SHEET = "Expenses"
+
+EXPENSE_COLUMNS: tuple[Column, ...] = (
+    Column("date", True, "date",
+           "Day the money was paid out: YYYY-MM-DD. Must fall inside the data period "
+           "of the sales file.", "2024-01-01"),
+    Column("category", True, "text",
+           "What the money was for, in your own words: rent, stock, wages, ...",
+           "rent"),
+    Column("amount", True, "number",
+           "Money paid out, before any refund, as a positive number without a currency "
+           "sign. Never 0 or negative.", "150.00"),
+    Column("description", False, "text", "Note, for reading only.",
+           "shop rent January"),
+)
+
 SALES_COLUMN_NAMES: tuple[str, ...] = tuple(c.name for c in SALES_COLUMNS)
+EXPENSE_COLUMN_NAMES: tuple[str, ...] = tuple(c.name for c in EXPENSE_COLUMNS)
+REQUIRED_EXPENSE_COLUMNS: tuple[str, ...] = tuple(c.name for c in EXPENSE_COLUMNS
+                                                  if c.required)
+EXPENSE_MAPPING: dict[str, str] = {name: name for name in EXPENSE_COLUMN_NAMES}
 REQUIRED_SALES_COLUMNS: tuple[str, ...] = tuple(c.name for c in SALES_COLUMNS if c.required)
 
 # Header names used by the UCI Online Retail II file, mapped to template names.
@@ -91,7 +114,8 @@ def map_headers(headers: list[object], mapping: dict[str, str]) -> dict[int, str
 
 
 def write_blank_template(path: str | Path) -> Path:
-    """Write an .xlsx with an empty Sales sheet and a Columns sheet explaining each column."""
+    """Write an .xlsx with an empty Sales sheet, an empty (optional) Expenses sheet
+    and a Columns sheet explaining each column of both."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
@@ -102,11 +126,22 @@ def write_blank_template(path: str | Path) -> Path:
     sales.append(list(SALES_COLUMN_NAMES))
     for cell in sales[1]:
         cell.font = Font(bold=True)
+    expenses = wb.create_sheet(EXPENSE_SHEET)
+    expenses.append(list(EXPENSE_COLUMN_NAMES))
+    for cell in expenses[1]:
+        cell.font = Font(bold=True)
     help_ws = wb.create_sheet("Columns")
     help_ws.append(["column", "required", "type", "meaning", "example"])
     for cell in help_ws[1]:
         cell.font = Font(bold=True)
     for col in SALES_COLUMNS:
+        help_ws.append([col.name, "yes" if col.required else "no", col.kind,
+                        col.meaning, col.example])
+    help_ws.append([])
+    help_ws.append([f"{EXPENSE_SHEET} sheet (optional: needed for cash out and the "
+                    "balance)"])
+    help_ws.cell(help_ws.max_row, 1).font = Font(bold=True)
+    for col in EXPENSE_COLUMNS:
         help_ws.append([col.name, "yes" if col.required else "no", col.kind,
                         col.meaning, col.example])
     help_ws.column_dimensions["D"].width = 90

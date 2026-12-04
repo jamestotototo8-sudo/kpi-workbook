@@ -1,0 +1,8 @@
+order_id,order_date,customer_id,product_id,description,quantity,unit_price,unit_cost,country
+O1,2024-01-05 10:00,A,P1,made-up product 1,10,20.00,,UK
+O2,2024-01-20 11:00,B,P1,made-up product 1,5,20.00,,UK
+C1,2024-01-25 15:00,B,P1,made-up product 1,-1,20.00,,UK
+O3,2024-02-10 09:00,A,P2,made-up product 2,4,25.00,,UK
+O3,2024-02-10 09:00,A,POST,POSTAGE,1,5.00,,UK
+O4,2024-03-14 12:00,C,P1,made-up product 1,15,20.00,,UK
+O5,2024-03-28 16:00,,BANK CHARGES,made-up bank charge,-1,2.50,,UK

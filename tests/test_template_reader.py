@@ -1,7 +1,8 @@
 from openpyxl import Workbook, load_workbook
 
 from kpi_workbook.reader import read_sheet
-from kpi_workbook.template import (REQUIRED_SALES_COLUMNS, SALES_COLUMN_NAMES,
+from kpi_workbook.template import (EXPENSE_COLUMN_NAMES, REQUIRED_EXPENSE_COLUMNS,
+                                   REQUIRED_SALES_COLUMNS, SALES_COLUMN_NAMES,
                                    UCI_ONLINE_RETAIL_MAPPING, map_headers,
                                    write_blank_template)
 
@@ -9,11 +10,18 @@ from kpi_workbook.template import (REQUIRED_SALES_COLUMNS, SALES_COLUMN_NAMES,
 def test_blank_template_has_every_column_and_a_help_sheet(tmp_path):
     path = write_blank_template(tmp_path / "t.xlsx")
     wb = load_workbook(path)
+    assert wb.sheetnames == ["Sales", "Expenses", "Columns"]
     assert [c.value for c in wb["Sales"][1]] == list(SALES_COLUMN_NAMES)
+    assert [c.value for c in wb["Expenses"][1]] == ["date", "category", "amount",
+                                                     "description"]
+    n = len(SALES_COLUMN_NAMES)
     help_rows = list(wb["Columns"].iter_rows(min_row=2, values_only=True))
-    assert [r[0] for r in help_rows] == list(SALES_COLUMN_NAMES)
-    required = {r[0] for r in help_rows if r[1] == "yes"}
-    assert required == set(REQUIRED_SALES_COLUMNS)
+    sales_rows, expense_rows = help_rows[:n], help_rows[n + 2:]
+    assert [r[0] for r in sales_rows] == list(SALES_COLUMN_NAMES)
+    assert {r[0] for r in sales_rows if r[1] == "yes"} == set(REQUIRED_SALES_COLUMNS)
+    assert help_rows[n + 1][0].startswith("Expenses sheet (optional")
+    assert [r[0] for r in expense_rows] == list(EXPENSE_COLUMN_NAMES)
+    assert {r[0] for r in expense_rows if r[1] == "yes"} == set(REQUIRED_EXPENSE_COLUMNS)
 
 
 def test_headers_match_ignoring_case_spaces_and_extra_columns():

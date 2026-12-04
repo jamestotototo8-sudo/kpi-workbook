@@ -3,7 +3,8 @@
 Every problem is reported with the sheet, the spreadsheet row number (the
 header is row 1) and the column, so the person who owns the file can find and
 correct it. Codes starting with E stop a row from being used; codes starting
-with W are warnings and the row is still used.
+with W are warnings and the row is still used. Rows of the optional Expenses
+sheet go through the same date, blank and number checks, plus E110 and E111.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from dataclasses import dataclass
 
 from .line_types import PRODUCT, classify
 from .reader import RawSheet
-from .template import REQUIRED_SALES_COLUMNS
+from .template import REQUIRED_EXPENSE_COLUMNS, REQUIRED_SALES_COLUMNS
 
 # code -> (short title, fix shown to the user)
 CODES: dict[str, tuple[str, str]] = {
@@ -37,6 +38,13 @@ CODES: dict[str, tuple[str, str]] = {
     "E109": ("cancellation with positive quantity",
              "Lines on a cancellation order (order_id starting with C) must have a "
              "negative quantity."),
+    "E110": ("expense amount is zero or negative",
+             "Write the money paid out as a positive amount. A supplier refund cannot "
+             "be entered yet: take it off the expense it refunds."),
+    "E111": ("expense date outside the data period",
+             "The cash view covers the sales file's period only. State a wider period "
+             "with --period-start / --period-end if the sales file covers it, or keep "
+             "the expense for the file of its own period."),
     "W201": ("customer_id is blank",
              "Kept for revenue, but the line cannot count towards repeat customers."),
     "W202": ("unit_cost is blank on a product line",
@@ -100,6 +108,19 @@ class SaleLine:
         return self.order_id.upper().startswith("C")
 
 
+@dataclass(frozen=True)
+class ExpenseLine:
+    row: int
+    expense_date: dt.date
+    category: str
+    amount: float      # money paid out, always > 0
+    description: str
+
+    @property
+    def month(self) -> str:
+        return self.expense_date.strftime("%Y-%m")
+
+
 def as_text(value: object) -> str:
     """Text form of a cell: 13085.0 -> '13085', None -> '', spaces trimmed."""
     if value is None:
@@ -144,10 +165,46 @@ def parse_quantity(value: object) -> int | None:
     return int(number)
 
 
-def check_columns(sheet: RawSheet) -> list[Issue]:
+def check_columns(sheet: RawSheet,
+                  required: tuple[str, ...] = REQUIRED_SALES_COLUMNS) -> list[Issue]:
     present = set(sheet.columns.values())
     return [Issue(sheet.sheet, 1, name, "E001", "")
-            for name in REQUIRED_SALES_COLUMNS if name not in present]
+            for name in required if name not in present]
+
+
+def check_expense_row(sheet_name: str, row: int, record: dict[str, object]
+                      ) -> tuple[ExpenseLine | None, list[Issue]]:
+    """Check one Expenses row; return the parsed line (None if any E-issue) and
+    its issues. Whether the date is inside the data period (E111) and whether
+    the row repeats an earlier one (E108) are checked in expenses.py."""
+    issues: list[Issue] = []
+
+    def add(column: str, code: str) -> None:
+        issues.append(Issue(sheet_name, row, column, code, as_text(record.get(column))))
+
+    for name in REQUIRED_EXPENSE_COLUMNS:
+        if as_text(record.get(name)) == "":
+            add(name, "E101")
+    blank = {i.column for i in issues}
+
+    day = None
+    if "date" not in blank:
+        day = parse_date(record["date"])
+        if day is None:
+            add("date", "E102")
+
+    amount = None
+    if "amount" not in blank:
+        amount = parse_number(record["amount"])
+        if amount is None:
+            add("amount", "E104")
+        elif amount <= 0:
+            add("amount", "E110")
+
+    if issues:
+        return None, issues
+    return ExpenseLine(row=row, expense_date=day.date(), category=as_text(record["category"]),
+                       amount=amount, description=as_text(record.get("description"))), []
 
 
 def check_row(sheet_name: str, row: int, record: dict[str, object],
