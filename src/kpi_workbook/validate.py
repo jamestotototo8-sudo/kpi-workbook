@@ -34,7 +34,8 @@ CODES: dict[str, tuple[str, str]] = {
              "Prices and costs must be positive; record a return as a negative quantity."),
     "E108": ("duplicate line",
              "This line is identical in every column to an earlier line; delete the "
-             "copy, or add a distinguishing field if it was a real second sale."),
+             "copy, or add a distinguishing field if it was a real second sale "
+             "or payment."),
     "E109": ("cancellation with positive quantity",
              "Lines on a cancellation order (order_id starting with C) must have a "
              "negative quantity."),

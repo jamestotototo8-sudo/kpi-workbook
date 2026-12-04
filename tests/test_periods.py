@@ -196,8 +196,8 @@ def test_yoy_fixture_recalculates_to_the_hand_checked_values(tmp_path):
     assert dash["B27"].value == "2024-02"
     assert (dash["B14"].value, dash["B28"].value) == pytest.approx((50 / 30 - 1, 0.25))
     report = reconcile.compare(out, months, kpi_sql.totals(con), kpi_sql.line_type_totals(con))
-    # 15 months x 26 + 24 Dashboard + 6 line types x 2
-    assert (len(report.checks), report.matched, report.error_cells) == (426, 426, [])
+    # 15 months x 31 + 29 Dashboard + 6 line types x 2
+    assert (len(report.checks), report.matched, report.error_cells) == (506, 506, [])
 
 
 def test_build_prints_the_period_and_growth_of_the_latest_full_month(tmp_path, capsys):

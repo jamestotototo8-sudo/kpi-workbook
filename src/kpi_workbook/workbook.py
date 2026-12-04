@@ -1,11 +1,14 @@
 """Write the KPI workbook: KPI cells are live formulas over the Clean Data sheet.
 
 Sheets:
-- Dashboard     headline KPIs (formulas over Monthly) and data-quality counts
+- Dashboard     headline KPIs (formulas over Monthly), the stated opening
+                balance and the cash totals, and data-quality counts
 - Monthly       one row per calendar month; every KPI column is a formula,
                 including the days of the month the data period covers and
                 whether the month is full or partial (from the period dates on
                 the Dashboard). Growth is n/a when either month is partial.
+                The last five columns are the cash view: cash in, cash out,
+                net cash flow, opening and closing balance.
 - Line Types    each line type, whether it counts in revenue and why, its
                 product_id codes, and its lines and amount (formulas)
 - Clean Data    the accepted lines with their line type; amount is a formula
@@ -17,7 +20,8 @@ Sheets:
                 last_month (the customer's first and last month with a sale),
                 repeat_customer and repeat_overall (formulas), and
                 amount_no_customer (the amount on lines without a customer_id)
-- Rejected Rows each quarantined row with its sheet, row, column, code, reason and fix
+- Expenses      the accepted expense rows (only when the file has expense data)
+- Rejected Rows each quarantined sales or expense row with its sheet, row, column, code, reason and fix
 - Unmatched Cancellations
                 each cancellation line with no (or not enough) earlier sale of the
                 same product to the same customer, or with no customer ID
@@ -39,6 +43,7 @@ from openpyxl.utils import get_column_letter
 from .cancellations import (MATCHED, NO_CUSTOMER, PARTLY, UNMATCHED, CancellationReport,
                             match_cancellations)
 from .clean import CleanResult, record_as_text
+from .expenses import ExpenseResult
 from .kpi_sql import MonthKpi, Period, data_period
 from .line_types import LINE_TYPES, PRODUCT
 
@@ -49,8 +54,13 @@ HEADER_FONT = Font(bold=True, color="FFFFFF")
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 MONEY = "#,##0.00"
 PERCENT = "0.0%"
-QUALITY_ROW = 33  # Dashboard: KPIs in rows 5-28, period 29-30, data quality from row 33
+NO_EXPENSE_DATA = "not available: no expense data"
+NO_OPENING_BALANCE = "not available: no opening balance"
+NO_EXPENSES_OR_OPENING = "not available: no expense data or opening balance"
+# Dashboard: KPIs in rows 5-28, period 29-30, cash 31-35, data quality from row 38
+QUALITY_ROW = 38
 PERIOD_START, PERIOD_END = "Dashboard!$B$29", "Dashboard!$B$30"
+OPENING_BALANCE = "Dashboard!$B$31"
 PARTIAL_FILL = PatternFill("solid", fgColor="FCE4D6")
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
@@ -66,13 +76,36 @@ MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postag
                    "gross_margin", "margin_pct", "cost_coverage", "customers",
                    "repeat_customers", "repeat_rate", "revenue_no_customer",
                    "no_customer_share", "yoy_growth", "days_in_month", "days_covered",
-                   "month_status"]
+                   "month_status", "cash_in", "cash_out", "net_cash_flow",
+                   "opening_balance", "closing_balance"]
+EXPENSE_HEADERS = ["source_row", "date", "month", "category", "description", "amount"]
+EXPENSE_RANGE_MONTH, EXPENSE_RANGE_AMOUNT = "C", "F"
+CASH_FIELDS = ("cash_out", "net_cash_flow", "opening_balance", "closing_balance",
+               "stated_opening_balance")
 LINE_TYPE_HEADERS = ["line_type", "in_revenue", "product_id codes", "lines", "amount",
                      "why"]
 REJECTED_HEADERS = ["sheet", "row", "column", "code", "reason", "fix", "value"]
 CANCELLATION_HEADERS = ["source_row", "order_id", "order_date", "customer_id", "product_id",
                         "description", "quantity", "unit_price", "amount", "status",
                         "matched_units", "unmatched_units", "unmatched_value"]
+
+
+def cash_not_available(name: str, has_expenses: bool, has_opening: bool) -> str | None:
+    """The text a cash cell holds when it cannot be calculated, or None when it can.
+
+    Cash out and net cash flow need expenses; the stated opening balance needs
+    --opening-balance; the monthly opening and closing balances need both."""
+    if name in ("cash_out", "net_cash_flow"):
+        return None if has_expenses else NO_EXPENSE_DATA
+    if name == "stated_opening_balance":
+        return None if has_opening else NO_OPENING_BALANCE
+    if name in ("opening_balance", "closing_balance"):
+        if not has_expenses and not has_opening:
+            return NO_EXPENSES_OR_OPENING
+        if not has_expenses:
+            return NO_EXPENSE_DATA
+        return None if has_opening else NO_OPENING_BALANCE
+    raise ValueError(f"{name} is not a cash field")
 
 
 def put_text(cell: Cell, value: str) -> None:
@@ -195,14 +228,58 @@ def _growth(r: int, back: int) -> str:
             f"H{r}/H{p}-1)")
 
 
-def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: bool) -> int:
+def _write_expenses(ws, expenses: ExpenseResult) -> int:
+    _header(ws, EXPENSE_HEADERS)
+    r = 1
+    for e in expenses.accepted:
+        r += 1
+        ws.cell(r, 1, e.row)
+        ws.cell(r, 2, e.expense_date).number_format = "yyyy-mm-dd"
+        put_text(ws.cell(r, 3), e.month)
+        put_text(ws.cell(r, 4), e.category)
+        put_text(ws.cell(r, 5), e.description)
+        ws.cell(r, 6, e.amount).number_format = MONEY
+    for col, width in zip("ABCDEF", (10, 12, 9, 16, 36, 12)):
+        ws.column_dimensions[col].width = width
+    return r
+
+
+def _write_cash(ws, r: int, last_expense_row: int, has_expenses: bool,
+                has_opening: bool) -> None:
+    """Monthly columns AB cash in, AC cash out, AD net cash flow, AE opening
+    balance, AF closing balance; a reason in place of what cannot be calculated."""
+    ws.cell(r, 28, f"=H{r}")
+    n = max(last_expense_row, 2)
+    month_rng = f"Expenses!${EXPENSE_RANGE_MONTH}$2:${EXPENSE_RANGE_MONTH}${n}"
+    amount_rng = f"Expenses!${EXPENSE_RANGE_AMOUNT}$2:${EXPENSE_RANGE_AMOUNT}${n}"
+    formulas = {
+        "cash_out": f"=SUMIFS({amount_rng},{month_rng},A{r})",
+        "net_cash_flow": f"=AB{r}-AC{r}",
+        # the first month opens with the balance stated on the Dashboard
+        "opening_balance": f"={OPENING_BALANCE}" if r == 2 else f"=AF{r - 1}",
+        "closing_balance": f"=AE{r}+AD{r}",
+    }
+    for col, (name, formula) in enumerate(formulas.items(), start=29):
+        reason = cash_not_available(name, has_expenses, has_opening)
+        if reason is None:
+            ws.cell(r, col, formula)
+        else:
+            put_text(ws.cell(r, col), reason)
+    for c in range(28, 33):
+        ws.cell(r, c).number_format = MONEY
+
+
+def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: bool,
+                   last_expense_row: int = 1, has_expenses: bool = False,
+                   has_opening: bool = False) -> int:
     """Columns: A month, B gross sales, C returns, D product revenue, E postage,
     F discounts, G adjustments, H net revenue, I orders, J AOV, K growth,
     L fees (excluded), M test lines (excluded), N revenue with cost,
     O cost of goods, P gross margin, Q margin %, R cost coverage, S customers,
     T repeat customers, U repeat rate, V net revenue without customer ID,
     W its share of net revenue, X year-over-year growth, Y days in month,
-    Z days the data period covers, AA 'full' or 'partial'.
+    Z days the data period covers, AA 'full' or 'partial', AB cash in,
+    AC cash out, AD net cash flow, AE opening balance, AF closing balance.
 
     Without cost data N to R hold the text 'not available: no cost data'."""
     _header(ws, MONTHLY_HEADERS)
@@ -263,6 +340,7 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         ws.cell(r, 26, f"=MIN({_month_end(r)},{PERIOD_END})"
                        f"-MAX({_month_start(r)},{PERIOD_START})+1")
         ws.cell(r, 27, f'=IF(Z{r}<Y{r},"partial","full")')
+        _write_cash(ws, r, last_expense_row, has_expenses, has_opening)
         if m.partial:
             for c in (1, 27):
                 ws.cell(r, c).fill = PARTIAL_FILL
@@ -271,7 +349,7 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         for c in (11, 17, 18, 21, 23, 24):
             ws.cell(r, c).number_format = PERCENT
     widths = (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14, 17, 14, 13, 11, 13, 11, 17,
-              12, 20, 18, 11, 13, 13, 13)
+              12, 20, 18, 11, 13, 13, 13, 12, 12, 14, 16, 16)
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     return len(months) + 1
@@ -294,9 +372,10 @@ def _write_line_types(ws, last_clean_row: int) -> None:
         ws.column_dimensions[col].width = width
 
 
-def _write_rejected(ws, result: CleanResult) -> None:
+def _write_rejected(ws, result: CleanResult, expenses: ExpenseResult | None = None) -> None:
     _header(ws, REJECTED_HEADERS)
-    for rej in result.rejected:
+    rejected = result.rejected + (expenses.rejected if expenses is not None else [])
+    for rej in rejected:
         raw = record_as_text(rej.record)
         for issue in rej.issues:
             if not issue.is_error:
@@ -349,7 +428,9 @@ def _latest_full(col: str, last_month_row: int) -> str:
 
 def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: str,
                      cancellations: CancellationReport, cost_data: bool,
-                     last_clean_row: int, period: Period | None) -> None:
+                     last_clean_row: int, period: Period | None,
+                     expenses: ExpenseResult | None = None, has_expenses: bool = False,
+                     opening_balance: float | None = None) -> None:
     ws["A1"] = "KPI workbook"
     ws["A1"].font = Font(bold=True, size=14)
     put_text(ws["A2"], f"Source: {source_name}")
@@ -446,12 +527,43 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
             ws.cell(i, 2, day).number_format = "yyyy-mm-dd"
         ws.cell(i, 3, f"Data period: {how}. A first or last month the period does not "
                       "cover in full is marked partial.")
+    has_opening = opening_balance is not None
+    cash = [
+        ("Opening balance (stated)", "stated_opening_balance", opening_balance,
+         "Cash at the start of the period, as stated with --opening-balance. Monthly "
+         "column AE reads this cell: change it and the balances follow."),
+        ("Cash in", "cash_in", f"=SUM(Monthly!AB2:AB{lr})",
+         "Net revenue, taken as paid in the month of the order (no credit terms are "
+         "known). Fees and test lines are not counted."),
+        ("Cash out", "cash_out", f"=SUM(Monthly!AC2:AC{lr})",
+         "Sum of the amounts on the Expenses sheet."),
+        ("Net cash flow", "net_cash_flow", f"=SUM(Monthly!AD2:AD{lr})",
+         "Cash in - cash out."),
+        ("Closing balance, end of period", "closing_balance", f"=Monthly!AF{lr}",
+         "Opening balance + net cash flow of every month: the last month's closing "
+         "balance on Monthly."),
+    ]
+    for i, (label, name, value, meaning) in enumerate(cash, start=31):
+        ws.cell(i, 1, label)
+        reason = None if name == "cash_in" else cash_not_available(name, has_expenses,
+                                                                   has_opening)
+        if reason is None:
+            ws.cell(i, 2, value).number_format = MONEY
+        else:
+            put_text(ws.cell(i, 2), reason)
+        ws.cell(i, 3, meaning)
     ws[f"A{QUALITY_ROW}"] = "Data quality"
     ws[f"A{QUALITY_ROW}"].font = Font(bold=True)
     quality = [("Rows read", result.rows_read), ("Rows accepted", len(result.accepted)),
                ("Rows rejected", len(result.rejected))]
     quality += [(f"  rejected {code}", n) for code, n in result.rejected_by_code().items()]
     quality += [(f"  warning {code}", n) for code, n in result.warnings_by_code().items()]
+    if expenses is not None:
+        quality += [("Expense rows read", expenses.rows_read),
+                    ("Expense rows accepted", len(expenses.accepted)),
+                    ("Expense rows rejected", len(expenses.rejected))]
+        quality += [(f"  rejected expense {code}", n)
+                    for code, n in expenses.rejected_by_code().items()]
     quality += [("Cancellation lines checked", cancellations.lines_checked)]
     quality += [(f"  {status}", cancellations.count(status))
                 for status in (MATCHED, PARTLY, UNMATCHED, NO_CUSTOMER)]
@@ -474,9 +586,12 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
 
 
 def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path,
-                   source_name: str = "", period: Period | None = None) -> Path:
+                   source_name: str = "", period: Period | None = None,
+                   expenses: ExpenseResult | None = None,
+                   opening_balance: float | None = None) -> Path:
     """`period` must be the one the months were computed with (kpi_sql.period);
-    by default it is taken from the first and last order date, as in kpi_sql."""
+    by default it is taken from the first and last order date, as in kpi_sql.
+    `expenses` and `opening_balance` must be the ones given to kpi_sql.load."""
     if len(result.accepted) + 1 > EXCEL_MAX_ROWS:
         raise ValueError(
             f"{len(result.accepted):,} accepted lines do not fit on one Excel sheet "
@@ -489,18 +604,24 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     clean_ws = wb.create_sheet("Clean Data")
     rejected_ws = wb.create_sheet("Rejected Rows")
     cancellations_ws = wb.create_sheet("Unmatched Cancellations")
+    # the SQL view decides: cash out is None (not available) without expense data
+    has_expenses = any(m.cash_out is not None for m in months)
+    last_expense = 1
+    if has_expenses:
+        last_expense = _write_expenses(wb.create_sheet("Expenses", 4), expenses)
     cancellations = match_cancellations(result.accepted)
     # the SQL view decides: margin fields are None (not available) without cost data
     cost_data = any(m.revenue_with_cost is not None for m in months)
     if period is None:
         period = data_period(result.accepted)
     last_clean = _write_clean_data(clean_ws, result, cost_data)
-    last_month = _write_monthly(monthly_ws, months, last_clean, cost_data)
+    last_month = _write_monthly(monthly_ws, months, last_clean, cost_data, last_expense,
+                                has_expenses, opening_balance is not None)
     _write_line_types(line_types_ws, last_clean)
-    _write_rejected(rejected_ws, result)
+    _write_rejected(rejected_ws, result, expenses)
     _write_cancellations(cancellations_ws, cancellations)
     _write_dashboard(dashboard, result, last_month, source_name, cancellations, cost_data,
-                     last_clean, period)
+                     last_clean, period, expenses, has_expenses, opening_balance)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
