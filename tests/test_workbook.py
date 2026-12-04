@@ -25,7 +25,7 @@ def kpi_book(tmp_path):
 
 def test_sheets_in_order(kpi_book):
     assert kpi_book.sheetnames == ["Dashboard", "Monthly", "Line Types", "Clean Data",
-                                   "Rejected Rows"]
+                                   "Rejected Rows", "Unmatched Cancellations"]
 
 
 def test_monthly_rows_are_formulas_over_clean_data(kpi_book):
@@ -127,3 +127,23 @@ def test_line_types_land_in_their_column_and_sheet(tmp_path):
     assert "costs the business pays, not sales" in rows[4][5]
     assert ws["D2"].value == "=COUNTIF('Clean Data'!$H$2:$H$19,A2)"
     assert ws["E6"].value == "=SUMIFS('Clean Data'!$L$2:$L$19,'Clean Data'!$H$2:$H$19,A6)"
+
+
+def test_unmatched_cancellations_sheet_lists_hand_checked_lines(tmp_path):
+    # expected statuses are worked out in tests/test_cancellations.py
+    book, _ = build(tmp_path, read_sheet(FIXTURES / "synthetic_cancellations.csv"))
+    ws = book["Unmatched Cancellations"]
+    rows = list(ws.iter_rows(min_row=2, values_only=True))
+    assert [(r[0], r[1], r[3], r[4], r[6], r[9], r[10], r[11]) for r in rows] == [
+        (3, "C4", "B", "P2", -1, "unmatched", 0, 1),
+        (7, "C2", "A", "p1", -2, "partly matched", 1, 1),
+        (8, "C3", "B", "P1", -1, "unmatched", 0, 1),
+        (9, "C5", None, "P1", -1, "no customer", 0, 0),
+    ]
+    assert ws["I2"].value == "=G2*H2" and ws["M3"].value == "=-L3*H3"
+    dash = book["Dashboard"]
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(19, 35)}
+    assert quality["Cancellation lines checked"] == 7
+    assert (quality["  matched"], quality["  partly matched"], quality["  unmatched"],
+            quality["  no customer"]) == (3, 1, 2, 1)
+    assert quality["Value without a matching sale"] == -25.00

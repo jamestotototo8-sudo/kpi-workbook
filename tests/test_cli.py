@@ -53,6 +53,9 @@ def test_build_on_committed_real_sample(tmp_path, capsys):
     assert "postage    lines:     88  amount:     9,153.25" in out
     assert "fee        lines:      4  amount:      -164.52" in out
     assert "test       lines:      1  amount:        22.50" in out
+    assert ("cancellation lines checked: 339  matched: 21  partly matched: 1  "
+            "unmatched: 317  no customer ID: 0") in out
+    assert "value without a matching sale: -6,642.62" in out
     wb = load_workbook(out_path, read_only=True)
     assert wb["Monthly"].max_row == 26  # 2009-12 .. 2011-12
     assert wb["Clean Data"].max_row == 18324
