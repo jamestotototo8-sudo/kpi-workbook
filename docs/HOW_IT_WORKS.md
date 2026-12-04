@@ -842,8 +842,80 @@ each month the column must equal the SQL growth within 0.005, or be `#N/A`
 where SQL has no growth. `#N/A` anywhere else is still reported as an error
 cell.
 
-## 15. What the tool does not do yet
+## 15. The Summary and Definitions sheets
 
-The one-page Summary sheet, the Definitions sheet and the other items in
-`docs/ROADMAP.md` are not in this version, and no result for them is
+**Why they exist.** The owner wants one page, not eight sheets. The analyst
+who sends the file wants the definitions to travel with it, so nobody has
+to ask "does net revenue include postage?".
+
+**Summary** is the first sheet, so the file opens on it. It is set to print
+on one portrait page (File > Print, or save as PDF). It has three blocks:
+
+- **Headline KPIs**: the data period, the latest full month, net revenue,
+  orders, AOV, month-over-month and year-over-year growth of the latest full
+  month, gross margin, margin %, cost coverage, the repeat-customer rate with
+  the share of net revenue without a customer ID, net cash flow and the
+  closing balance.
+- **Data quality**: rows read, accepted and rejected (and expense rows
+  rejected when there is an Expenses sheet), the cancellation lines without a
+  matching sale and their value.
+- **Unusual months**: for each flag rule, how many months it calls unusual
+  out of the months it could test (unusual + normal), and how many months at
+  least one rule flags.
+
+Nothing on the page is typed in. Each KPI and data-quality value is a
+reference to the Dashboard cell with the same meaning, such as
+`=Dashboard!B5` for net revenue, with the Dashboard's number format. Each
+rule count is a reference to the Flags count table, such as `=Flags!B9`;
+the text beside it, "of 12 months the rule could test", is the formula
+`="of "&(Flags!B9+Flags!C9)&" months the rule could test"`. The last count
+is `=COUNTIF(Monthly!AG2:AG<last>,">0")`: months whose flags column is above
+0. A value that cannot be measured shows the same `n/a` or
+`not available: ...` text as on the Dashboard.
+
+Worked example, `synthetic_yoy_partial.csv` (section 8, made up): net
+revenue 20 + 40 + 8 x 50 + 60 + 100 + 30 + 50 + 15 = 715.00; the latest
+full month is 2024-02, with +66.7% month over month and +25.0% year over
+year; 15 rows read, 15 accepted, 0 rejected. Month over month calls 4 of 12
+testable months unusual, year over year 1 of 1, median/MAD 0 of 0 (too
+little history); 4 of 15 months are flagged by at least one rule (2023-03,
+2023-12, 2024-01, 2024-02). Margin reads `not available: no cost data` and
+the closing balance `not available: no expense data or opening balance`.
+`tests/test_summary_definitions.py` checks the formulas and, after
+LibreOffice recalculates the file, these values.
+
+On the committed UCI extract the page shows net revenue 420,442.17, 770
+orders, AOV 550.74, latest full month 2011-11 with -33.8% month over month
+and -6.7% year over year, repeat-customer rate 15.2% with 10.0% of net
+revenue without a customer ID, 18,969 rows read, 18,323 accepted, 646
+rejected, 317 cancellation lines without a matching sale (-6,642.62), and
+17 of 23, 9 of 12 and 2 of 6 testable months unusual under the three rules,
+19 of 25 months flagged by at least one.
+
+**Definitions** is the last sheet: one row per term, 77 in all. Every KPI
+on the Dashboard, the data period, the cash terms, the three flag rules and
+their five results, the data-quality counts and cancellation statuses, every
+validation code and every line type. Each row gives:
+
+| column | holds |
+|---|---|
+| term | the name; for a Dashboard KPI, exactly its Dashboard label |
+| group | KPI, data period, cash, unusual months, data quality, validation code or line type |
+| where in this workbook | the Dashboard cell and the Monthly column, e.g. `Dashboard B5; Monthly H (net_revenue)` |
+| definition | the formula in words, e.g. "Gross sales / orders. Postage is not part of the order value." |
+| not available when | when the cell shows `n/a` or `not available` instead of a number, and why |
+| docs/HOW_IT_WORKS.md section | the section of this page with the worked example |
+
+The rows come from one list in `definitions.py`. The flag rules use the same
+sentence that the Flags sheet writes beside a flagged month, the line types
+the reason on the Line Types sheet, and the validation codes the reason and
+fix shown on Rejected Rows, so the definitions cannot drift from what the
+code does. The tests check that every Dashboard label and every Monthly
+column has a definition row and that every section number exists here.
+
+## 16. What the tool does not do yet
+
+The items in `docs/ROADMAP.md` after the Summary and Definitions sheets (CSV
+export, stricter validation, the illustration file, the full-file results,
+screenshots, the release) are not in this version, and no result for them is
 claimed.
