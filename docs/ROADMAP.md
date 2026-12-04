@@ -8,7 +8,7 @@ fetch script with committed extracts, tests, a benchmark and CI.
 The rest is built one pull request per item, in this order. Each item adds its
 own tests; numbers go into the README only after the code has produced them.
 
-1. **Reconcile recalculated workbook formulas with the SQL results**
+1. **Reconcile recalculated workbook formulas with the SQL results** (done: `kpi-workbook reconcile`)
    What: add reconcile.py and a `kpi-workbook reconcile` command that recalculates the built .xlsx with LibreOffice headless, reads every KPI cell (Monthly and Dashboard) and compares it with kpi_sql within a stated tolerance (0.005). Install libreoffice-calc in CI. Why: the design promises every KPI computed twice; today the formulas are only checked by their text. Done when: tests recalculate the synthetic fixture and the UCI extract, assert zero mismatches and no #REF!/#DIV/0!/#VALUE! cells, and the README reports the measured match count.
 
 2. **Classify non-product lines in the UCI data (postage, fees, discounts, manual adjustments)**

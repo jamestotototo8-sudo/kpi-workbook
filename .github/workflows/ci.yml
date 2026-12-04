@@ -16,14 +16,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install LibreOffice Calc (recalculates the workbook formulas)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-calc
       - name: Install
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Tests (offline, on committed extracts)
+        env:
+          REQUIRE_LIBREOFFICE: "1"
         run: pytest -q
       - name: Build the workbook from the real UCI extract
         run: kpi-workbook build data/sample/online_retail_ii_sample.csv --mapping uci -o out/uci_sample_kpis.xlsx --max-messages 5
+      - name: Reconcile the recalculated workbook with SQL
+        run: kpi-workbook reconcile data/sample/online_retail_ii_sample.csv --mapping uci --workbook out/uci_sample_kpis.xlsx
       - name: Benchmark
         run: python benchmarks/bench.py --repeats 3 --output out/bench.json
       - uses: actions/upload-artifact@v4

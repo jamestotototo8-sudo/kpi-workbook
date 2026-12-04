@@ -5,7 +5,8 @@ monthly KPI workbook that opens in Excel and Google Sheets. Bad rows are not
 silently dropped: each one is listed with its row, column, reason and fix.
 
 Status: version 0.1.0, the foundation. Revenue, orders, average order value
-and month-over-month growth work end to end. Margin, repeat customers, the cash
+and month-over-month growth work end to end, and their workbook formulas are
+checked against SQL after recalculation in LibreOffice. Margin, repeat customers, the cash
 view, charts and unusual-month flags are planned in `docs/ROADMAP.md`.
 
 ## Problem
@@ -32,7 +33,11 @@ revenue number nobody can trace back to the lines it came from.
 4. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet, and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
-5. **Undefined is not zero.** AOV with no orders, and growth after a month with
+5. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
+   (headless), recalculates every formula and compares each KPI cell with the
+   SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
+   other error cells on every sheet.
+6. **Undefined is not zero.** AOV with no orders, and growth after a month with
    zero or negative revenue, are shown as `n/a`, never as 0.
 
 Each rule and KPI is explained with a worked example in
@@ -52,7 +57,9 @@ flowchart LR
     C --> W[workbook.py<br/>Dashboard, Monthly,<br/>Clean Data, Rejected Rows]
     Q --> W
     W --> X[[KPI workbook .xlsx]]
-    CLI[cli.py<br/>template / validate / build] -.-> R
+    X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL]
+    Q --> RC
+    CLI[cli.py<br/>template / validate /<br/>build / reconcile] -.-> R
 ```
 
 | module | one job |
@@ -63,6 +70,7 @@ flowchart LR
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
 | `kpi_sql.py` | load lines into SQLite; monthly KPIs and totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
+| `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
 | `fetch.py` | download the public data and rebuild the committed extracts |
 
@@ -91,6 +99,27 @@ online giftware retailer, 2009-12 to 2011-12; about 1 in 50 invoices, see
 Because the extract holds about 2% of invoices, these revenue figures are not
 the shop's real totals; they show what the tool computes on real, messy rows.
 
+### Formulas versus SQL
+
+The same KPIs are calculated twice: by SQLite and by the workbook formulas.
+`reconcile` recalculates the built workbook in LibreOffice 26.8.3 (headless,
+macOS on Apple silicon) and compares every KPI cell with SQL:
+
+    kpi-workbook build data/sample/online_retail_ii_sample.csv --mapping uci -o out/uci_sample_kpis.xlsx
+    kpi-workbook reconcile data/sample/online_retail_ii_sample.csv --mapping uci --workbook out/uci_sample_kpis.xlsx
+
+| input | KPI cells compared | matched (tolerance 0.005) | error cells |
+|---|---|---|---|
+| UCI extract, 25 months | 156 | 156 | 0 |
+| synthetic fixture, 6 months | 42 | 42 | 0 |
+
+A month has 6 KPI cells (gross sales, returns, net revenue, orders, AOV,
+growth) and the Dashboard has 6 more, so 25 x 6 + 6 = 156. The largest
+difference between a formula result and SQL on the UCI extract was about
+3e-12, floating-point rounding only. Recalculation took 1.4 seconds. `n/a`
+cells count as matched only when SQL also has no value. CI runs the same
+command on Ubuntu with `libreoffice-calc`.
+
 Speed, from `python benchmarks/bench.py` (median of 5 runs, Python 3.12.14,
 macOS on Apple silicon; full output in `benchmarks/results.json`):
 
@@ -115,11 +144,14 @@ Requires Python 3.10 or newer.
     kpi-workbook template sales_template.xlsx          # blank template + column help
     kpi-workbook validate my_sales.csv                 # list problems; exit 3 if rows rejected
     kpi-workbook build my_sales.xlsx -o kpis.xlsx      # write the KPI workbook
+    kpi-workbook reconcile my_sales.xlsx --workbook kpis.xlsx
+                                                       # recalculate; exit 4 if a KPI differs
 
     # the real UCI extract, read with its own header names
     kpi-workbook build data/sample/online_retail_ii_sample.csv --mapping uci -o out/uci.xlsx
 
-    pytest -q                                          # tests, offline
+    pytest -q                                          # tests, offline (recalculation tests
+                                                       # are skipped without LibreOffice)
     python benchmarks/bench.py                         # timing on the real extract
     python -m kpi_workbook.fetch                       # re-download the public data
 
@@ -131,8 +163,11 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 - Only revenue, orders, AOV and month-over-month growth exist so far. Gross
   margin, repeat-customer rate, the cash view, charts and flags are not built
   yet, and no result is claimed for them.
-- The workbook formulas are checked by their text in the tests, not yet by
-  recalculating the file and comparing with SQL; that check is planned.
+- `reconcile` needs LibreOffice (`apt install libreoffice-calc`, or the
+  installer from libreoffice.org; set `KPI_WORKBOOK_SOFFICE` if it is not on the
+  PATH). The formulas are recalculated by LibreOffice only. They use just
+  `SUM`, `SUMIFS` and `IF`, which Excel and Google Sheets also support, but no
+  automatic check runs in Excel or Google Sheets.
 - The UCI data includes non-product lines (postage `POST`/`DOT`, manual
   adjustments `M`, bank charges, discounts `D`). They are currently counted as
   ordinary lines, so revenue includes postage and is reduced by those fees.

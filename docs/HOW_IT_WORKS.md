@@ -102,8 +102,33 @@ ordinary formulas:
 - **Dashboard**: totals add up the Monthly sheet.
 
 Because they are live formulas, a reader can click any KPI cell and follow it
-back to the lines it came from. Checking automatically that the formula
-results equal the SQL results is planned (see `docs/ROADMAP.md`).
+back to the lines it came from.
+
+**Do the two agree?** `kpi-workbook reconcile` checks it. A file saved by the
+tool holds formulas but no results, so the check first opens it in LibreOffice
+without a window, recalculates everything and saves a calculated copy. Then it
+reads each KPI cell and compares it with the SQL number:
+
+- Monthly: 6 cells per month (gross sales, returns, net revenue, orders, AOV,
+  growth). The example has 6 months, so 36 cells.
+- Dashboard: net revenue, gross sales, returns, orders, AOV and latest growth,
+  6 cells. In total 36 + 6 = 42 cells.
+- Two numbers match when they differ by at most 0.005, half a penny. Adding
+  thousands of amounts with decimals can leave tiny rounding differences such
+  as 0.000000000003; those are not real disagreements. A difference of one
+  penny is.
+- `n/a` matches only `n/a`. If SQL says April's AOV is undefined (no orders)
+  and the workbook shows 0, that is a mismatch: the formula would be hiding
+  a missing value.
+- Every cell of every sheet is also checked for spreadsheet errors: `#REF!`
+  (a formula points at a cell that does not exist), `#DIV/0!` (division by
+  zero) and `#VALUE!` (arithmetic on text).
+
+In the example, January's gross sales cell calculates to 65.50 and SQL says
+65.50; AOV 65.50 / 3 = 21.83 in both; May's growth is `n/a` in both. All 42
+cells match and no error cells are found. On the UCI extract all 156 cells
+match (25 months x 6 + 6). If any cell differs, the command lists it and ends
+with exit code 4, so CI fails.
 
 ## 5. Safety of text cells
 
