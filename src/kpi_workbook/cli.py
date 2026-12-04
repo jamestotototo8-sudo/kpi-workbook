@@ -55,6 +55,12 @@ def margin_summary(totals: kpi_sql.Totals) -> str:
             f"{totals.revenue_with_cost:,.2f}  cost coverage: {_pct(totals.cost_coverage)}")
 
 
+def repeat_summary(totals: kpi_sql.Totals) -> str:
+    return (f"customers: {totals.customers:,}  repeat customers: {totals.repeat_customers:,}  "
+            f"repeat rate: {_pct(totals.repeat_rate)}  net revenue without customer ID: "
+            f"{totals.revenue_no_customer:,.2f} ({_pct(totals.no_customer_share)})")
+
+
 def cmd_template(args) -> int:
     path = write_blank_template(args.output)
     print(f"wrote {path}")
@@ -88,6 +94,7 @@ def cmd_build(args) -> int:
     print(f"  not in revenue: fees {totals.fees_excluded:,.2f}  "
           f"test lines {totals.test_excluded:,.2f}")
     print("  " + margin_summary(totals))
+    print("  " + repeat_summary(totals))
     for t in kpi_sql.line_type_totals(con):
         print(f"  {t.line_type:<10} lines: {t.lines:>6,}  amount: {t.amount:>12,.2f}")
     print(match_cancellations(result.accepted).summary())

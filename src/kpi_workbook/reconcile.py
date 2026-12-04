@@ -5,11 +5,13 @@ been calculated when the file is saved. This module:
 
 1. opens the file in LibreOffice without a window (headless), forces a full
    recalculation and saves a copy with the calculated values;
-2. reads every KPI cell of the Monthly sheet (17 per month: gross sales,
+2. reads every KPI cell of the Monthly sheet (22 per month: gross sales,
    returns, product revenue, postage, discounts, adjustments, net revenue,
    orders, AOV, growth, fees, test lines, revenue with cost, cost of goods,
-   gross margin, margin % and cost coverage), of the Dashboard (the 17
-   headline KPIs) and of the Line Types sheet (lines and amount per type);
+   gross margin, margin %, cost coverage, customers, repeat customers, repeat
+   rate, net revenue without customer ID and its share), of the Dashboard
+   (the 22 headline KPIs) and of the Line Types sheet (lines and amount per
+   type);
 3. compares each one with the value from kpi_sql. Two numbers match when they
    differ by at most TOLERANCE (half a penny, or 0.005 for a ratio).
    'n/a' matches only 'n/a': an undefined KPI must not come back as a number.
@@ -45,7 +47,8 @@ MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "product_revenue",
                    "H": "net_revenue", "I": "orders", "J": "aov", "K": "mom_growth",
                    "L": "fees_excluded", "M": "test_excluded", "N": "revenue_with_cost",
                    "O": "cost_of_goods", "P": "gross_margin", "Q": "margin_pct",
-                   "R": "cost_coverage"}
+                   "R": "cost_coverage", "S": "customers", "T": "repeat_customers",
+                   "U": "repeat_rate", "V": "revenue_no_customer", "W": "no_customer_share"}
 MARGIN_FIELDS = ("revenue_with_cost", "cost_of_goods", "gross_margin", "margin_pct",
                  "cost_coverage")
 # Dashboard: cell -> (label written in column A, Totals field or the last month's growth)
@@ -65,7 +68,12 @@ DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B18": ("Margin %", "margin_pct"),
                    "B19": ("Cost of goods", "cost_of_goods"),
                    "B20": ("Revenue with unit cost", "revenue_with_cost"),
-                   "B21": ("Cost coverage", "cost_coverage")}
+                   "B21": ("Cost coverage", "cost_coverage"),
+                   "B22": ("Customers with a sale", "customers"),
+                   "B23": ("Repeat customers", "repeat_customers"),
+                   "B24": ("Repeat-customer rate", "repeat_rate"),
+                   "B25": ("Net revenue without customer ID", "revenue_no_customer"),
+                   "B26": ("Share of net revenue without customer ID", "no_customer_share")}
 # Line Types sheet: column letter -> LineTypeTotal field; one row per type from row 2
 LINE_TYPE_COLUMNS = {"D": "lines", "E": "amount"}
 

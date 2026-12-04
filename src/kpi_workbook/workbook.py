@@ -8,7 +8,12 @@ Sheets:
 - Clean Data    the accepted lines with their line type; amount is a formula
                 (quantity x unit price). When the file has cost data, two more
                 formula columns: cost_amount (quantity x unit cost) and
-                amount_with_cost (the amount, only on lines with a unit cost)
+                amount_with_cost (the amount, only on lines with a unit cost).
+                Then the customer columns: customer_month (1 on the first sold
+                product line of each customer in a month), first_month and
+                last_month (the customer's first and last month with a sale),
+                repeat_customer and repeat_overall (formulas), and
+                amount_no_customer (the amount on lines without a customer_id)
 - Rejected Rows each quarantined row with its sheet, row, column, code, reason and fix
 - Unmatched Cancellations
                 each cancellation line with no (or not enough) earlier sale of the
@@ -41,16 +46,21 @@ HEADER_FONT = Font(bold=True, color="FFFFFF")
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 MONEY = "#,##0.00"
 PERCENT = "0.0%"
-QUALITY_ROW = 24  # Dashboard: KPIs in rows 5-21, data quality from row 24
+QUALITY_ROW = 29  # Dashboard: KPIs in rows 5-26, data quality from row 29
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
                  "product_id", "description", "line_type", "quantity", "unit_price",
                  "unit_cost", "amount", "order_count", "country"]
 COST_HEADERS = ["cost_amount", "amount_with_cost"]  # Clean Data O, P; only with cost data
+# Clean Data, after the cost columns (Q-V with cost data, O-T without)
+CUSTOMER_HEADERS = ["customer_month", "first_month", "last_month", "repeat_customer",
+                    "repeat_overall", "amount_no_customer"]
 MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postage",
                    "discounts", "adjustments", "net_revenue", "orders", "aov", "mom_growth",
                    "fees_excluded", "test_excluded", "revenue_with_cost", "cost_of_goods",
-                   "gross_margin", "margin_pct", "cost_coverage"]
+                   "gross_margin", "margin_pct", "cost_coverage", "customers",
+                   "repeat_customers", "repeat_rate", "revenue_no_customer",
+                   "no_customer_share"]
 LINE_TYPE_HEADERS = ["line_type", "in_revenue", "product_id codes", "lines", "amount",
                      "why"]
 REJECTED_HEADERS = ["sheet", "row", "column", "code", "reason", "fix", "value"]
@@ -73,9 +83,30 @@ def _header(ws, headers: list[str]) -> None:
     ws.freeze_panes = "A2"
 
 
+def _customer_columns(cost_data: bool) -> dict[str, str]:
+    """Clean Data column letters of the customer columns."""
+    first = len(CLEAN_HEADERS) + (len(COST_HEADERS) if cost_data else 0) + 1
+    return {name: get_column_letter(first + i) for i, name in enumerate(CUSTOMER_HEADERS)}
+
+
+def customer_spans(result: CleanResult) -> dict[str, tuple[str, str]]:
+    """customer_id -> (first month, last month) with a sold product line."""
+    spans: dict[str, tuple[str, str]] = {}
+    for line in result.accepted:
+        if line.customer_id is None or line.line_type != PRODUCT or line.quantity <= 0:
+            continue
+        month = line.order_date.strftime("%Y-%m")
+        first, last = spans.get(line.customer_id, (month, month))
+        spans[line.customer_id] = (min(first, month), max(last, month))
+    return spans
+
+
 def _write_clean_data(ws, result: CleanResult, cost_data: bool) -> int:
-    _header(ws, CLEAN_HEADERS + (COST_HEADERS if cost_data else []))
+    _header(ws, CLEAN_HEADERS + (COST_HEADERS if cost_data else []) + CUSTOMER_HEADERS)
+    cc = _customer_columns(cost_data)
+    spans = customer_spans(result)
     counted: set[tuple[str, str]] = set()
+    customer_counted: set[tuple[str, str]] = set()
     r = 1
     for line in result.accepted:
         r += 1
@@ -86,6 +117,13 @@ def _write_clean_data(ws, result: CleanResult, cost_data: bool) -> int:
         first = line_type == PRODUCT and line.quantity > 0 and key not in counted
         if first:
             counted.add(key)
+        # 1 on the first sold product line of each customer in a month
+        ckey = (month, line.customer_id or "")
+        first_of_customer = (line_type == PRODUCT and line.quantity > 0
+                             and line.customer_id is not None
+                             and ckey not in customer_counted)
+        if first_of_customer:
+            customer_counted.add(ckey)
         ws.cell(r, 1, line.row)
         put_text(ws.cell(r, 2), line.order_id)
         ws.cell(r, 3, line.order_date).number_format = "yyyy-mm-dd hh:mm"
@@ -106,28 +144,45 @@ def _write_clean_data(ws, result: CleanResult, cost_data: bool) -> int:
             # blank text when the line has no unit cost, so SUMIFS skips it
             ws.cell(r, 15, f'=IF(ISNUMBER(K{r}),I{r}*K{r},"")').number_format = MONEY
             ws.cell(r, 16, f'=IF(ISNUMBER(K{r}),L{r},"")').number_format = MONEY
-    for i, width in enumerate((10, 10, 17, 9, 11, 13, 36, 11, 9, 10, 10, 11, 11, 16, 12, 16),
-                              1):
+        flag, fm, lm = cc["customer_month"], cc["first_month"], cc["last_month"]
+        ws[f"{flag}{r}"] = 1 if first_of_customer else 0
+        if line.customer_id in spans:
+            put_text(ws[f"{fm}{r}"], spans[line.customer_id][0])
+            put_text(ws[f"{lm}{r}"], spans[line.customer_id][1])
+        # months are 'YYYY-MM' text, so comparing them as text compares dates
+        ws[f"{cc['repeat_customer']}{r}"] = f"=IF(AND({flag}{r}=1,{fm}{r}<D{r}),1,0)"
+        ws[f"{cc['repeat_overall']}{r}"] = (f"=IF(AND({flag}{r}=1,{fm}{r}=D{r},"
+                                            f"{lm}{r}>{fm}{r}),1,0)")
+        ws[f"{cc['amount_no_customer']}{r}"] = f"=IF(ISBLANK(E{r}),L{r},0)"
+        ws[f"{cc['amount_no_customer']}{r}"].number_format = MONEY
+    widths = [10, 10, 17, 9, 11, 13, 36, 11, 9, 10, 10, 11, 11, 16]
+    widths += [12, 16] if cost_data else []
+    widths += [15, 12, 11, 16, 15, 19]
+    for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     return r
 
 
-def _clean_ranges(last_clean_row: int) -> dict[str, str]:
+def _clean_ranges(last_clean_row: int, cost_data: bool = False) -> dict[str, str]:
     n = max(last_clean_row, 2)
-    return {name: f"'Clean Data'!${col}$2:${col}${n}" for name, col in
-            (("month", "D"), ("type", "H"), ("qty", "I"), ("amount", "L"), ("count", "M"),
-             ("cost", "O"), ("with_cost", "P"))}
+    cols = [("month", "D"), ("type", "H"), ("qty", "I"), ("amount", "L"), ("count", "M"),
+            ("cost", "O"), ("with_cost", "P")]
+    cols += list(_customer_columns(cost_data).items())
+    return {name: f"'Clean Data'!${col}$2:${col}${n}" for name, col in cols}
 
 
 def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: bool) -> int:
     """Columns: A month, B gross sales, C returns, D product revenue, E postage,
     F discounts, G adjustments, H net revenue, I orders, J AOV, K growth,
     L fees (excluded), M test lines (excluded), N revenue with cost,
-    O cost of goods, P gross margin, Q margin %, R cost coverage.
+    O cost of goods, P gross margin, Q margin %, R cost coverage, S customers,
+    T repeat customers, U repeat rate, V net revenue without customer ID,
+    W its share of net revenue.
 
     Without cost data N to R hold the text 'not available: no cost data'."""
     _header(ws, MONTHLY_HEADERS)
-    rng = _clean_ranges(last_clean_row)
+    rng = _clean_ranges(last_clean_row, cost_data)
+    in_revenue = [t.name for t in LINE_TYPES if t.in_revenue]
 
     def total(r: int, line_type: str, extra: str = "") -> str:
         return (f'=SUMIFS({rng["amount"]},{rng["month"]},A{r},'
@@ -164,12 +219,23 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         else:
             for c in range(14, 19):
                 put_text(ws.cell(r, c), NO_COST_DATA)
-        for c in (2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16):
+        ws.cell(r, 19, f"=SUMIFS({rng['customer_month']},{rng['month']},A{r})")
+        ws.cell(r, 20, f"=SUMIFS({rng['repeat_customer']},{rng['month']},A{r})")
+        if r == 2:  # the first month has no earlier month to look in
+            put_text(ws.cell(r, 21), NOT_AVAILABLE)
+        else:
+            ws.cell(r, 21, f'=IF(S{r}=0,"{NOT_AVAILABLE}",T{r}/S{r})')
+        ws.cell(r, 22, "=" + "+".join(
+            f'SUMIFS({rng["amount_no_customer"]},{rng["month"]},A{r},{rng["type"]},"{t}")'
+            for t in in_revenue))
+        ws.cell(r, 23, f'=IF(H{r}<=0,"{NOT_AVAILABLE}",V{r}/H{r})')
+        for c in (2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16, 22):
             ws.cell(r, c).number_format = MONEY
-        for c in (11, 17, 18):
+        for c in (11, 17, 18, 21, 23):
             ws.cell(r, c).number_format = PERCENT
-    for col, width in zip("ABCDEFGHIJKLMNOPQR", (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12,
-                                                  14, 14, 17, 14, 13, 11, 13)):
+    for col, width in zip("ABCDEFGHIJKLMNOPQRSTUVW",
+                          (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14, 17, 14, 13, 11,
+                           13, 11, 17, 12, 20, 18)):
         ws.column_dimensions[col].width = width
     return len(months) + 1
 
@@ -271,7 +337,7 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
         ("Test lines (not in revenue)", f"=SUM(Monthly!M2:M{lr})", MONEY,
          "Test products entered to try the system: not real sales."),
     ]
-    rng = _clean_ranges(last_clean_row)
+    rng = _clean_ranges(last_clean_row, cost_data)
     margin = [
         ("Gross margin", f"=SUM(Monthly!P2:P{lr})", MONEY,
          "Revenue with unit cost - cost of goods. Product lines with a unit cost only."),
@@ -291,6 +357,21 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
                                       "so margin cannot be measured and is not estimated.")
                   for label, _, _, _ in margin]
     rows += margin
+    rows += [
+        ("Customers with a sale", f"=SUM(Monthly!S2:S{lr})-SUM(Monthly!T2:T{lr})", "#,##0",
+         "Distinct customer_ids with a sold product line in the file: each customer is "
+         "counted once, in the first month they bought (monthly customers - repeat)."),
+        ("Repeat customers", f"=SUM({rng['repeat_overall']})", "#,##0",
+         "Customers who bought in two or more different months of the file."),
+        ("Repeat-customer rate", f'=IF(B22=0,"{NOT_AVAILABLE}",B23/B22)', PERCENT,
+         "Repeat customers / customers with a sale. Lines without a customer ID "
+         "cannot be counted: read it with the share below."),
+        ("Net revenue without customer ID", f"=SUM(Monthly!V2:V{lr})", MONEY,
+         "Net revenue on lines with a blank customer_id (W201): not in the repeat rate."),
+        ("Share of net revenue without customer ID", f'=IF(B5<=0,"{NOT_AVAILABLE}",B25/B5)',
+         PERCENT, "Net revenue without customer ID / net revenue; n/a if net revenue "
+                  "is not above 0."),
+    ]
     for i, (label, formula, fmt, meaning) in enumerate(rows, start=5):
         ws.cell(i, 1, label)
         if formula is None:

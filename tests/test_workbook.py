@@ -100,7 +100,7 @@ def test_rejected_rows_sheet_lists_reason_and_fix(tmp_path):
                            "date not readable")
     assert rows[1][6] == "05/01/2024"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(24, 40)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(29, 45)}
     assert quality["Rows read"] == 13 and quality["Rows accepted"] == 4
     assert quality["Rows rejected"] == 9 and quality["  warning W201"] == 1
 
@@ -142,7 +142,7 @@ def test_unmatched_cancellations_sheet_lists_hand_checked_lines(tmp_path):
     ]
     assert ws["I2"].value == "=G2*H2" and ws["M3"].value == "=-L3*H3"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(24, 40)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(29, 45)}
     assert quality["Cancellation lines checked"] == 7
     assert (quality["  matched"], quality["  partly matched"], quality["  unmatched"],
             quality["  no customer"]) == (3, 1, 2, 1)
@@ -183,4 +183,55 @@ def test_no_cost_column_writes_the_reason_not_a_number(tmp_path):
     dash = book["Dashboard"]
     assert [dash[f"B{r}"].value for r in range(17, 22)] == [NO_COST_DATA] * 5
     assert "not estimated" in dash["C17"].value
-    assert book["Clean Data"].max_column == 14  # no cost helper columns
+    # no cost helper columns: the six customer columns follow column N
+    clean_ws = book["Clean Data"]
+    assert clean_ws.max_column == 20 and clean_ws["O1"].value == "customer_month"
+
+
+def test_customer_columns_and_formulas(kpi_book):
+    clean_ws = kpi_book["Clean Data"]
+    # with cost data the customer columns are Q to V, after cost_amount and amount_with_cost
+    assert [clean_ws.cell(1, c).value for c in range(17, 23)] == [
+        "customer_month", "first_month", "last_month", "repeat_customer", "repeat_overall",
+        "amount_no_customer"]
+    rows = list(clean_ws.iter_rows(min_row=2, max_col=18, values_only=True))
+    # customer_id, month, customer_month, first_month per line (see test_kpi_sql.py)
+    assert [(r[4], r[3], r[16], r[17]) for r in rows] == [
+        ("A", "2024-01", 1, "2024-01"), ("A", "2024-01", 0, "2024-01"),
+        ("B", "2024-01", 1, "2024-01"), (None, "2024-01", 0, None),
+        ("B", "2024-01", 0, "2024-01"),
+        ("A", "2024-02", 1, "2024-01"), ("A", "2024-02", 0, "2024-01"),
+        ("C", "2024-02", 1, "2024-02"), ("C", "2024-02", 0, "2024-02"),
+        ("A", "2024-02", 0, "2024-01"),
+        ("D", "2024-03", 1, "2024-03"), ("D", "2024-03", 0, "2024-03"),
+        ("B", "2024-03", 1, "2024-01"), ("B", "2024-03", 0, "2024-01"),
+        ("B", "2024-03", 0, "2024-01"), (None, "2024-03", 0, None),
+        ("C", "2024-04", 0, "2024-02"),  # a return: C is not a customer in April
+        ("A", "2024-06", 1, "2024-01")]
+    assert clean_ws["S2"].value == "2024-06"  # A's last month with a sale
+    assert clean_ws["T2"].value == "=IF(AND(Q2=1,R2<D2),1,0)"
+    assert clean_ws["U2"].value == "=IF(AND(Q2=1,R2=D2,S2>R2),1,0)"
+    assert clean_ws["V5"].value == "=IF(ISBLANK(E5),L5,0)"
+    ws = kpi_book["Monthly"]
+    assert [ws.cell(1, c).value for c in range(19, 24)] == [
+        "customers", "repeat_customers", "repeat_rate", "revenue_no_customer",
+        "no_customer_share"]
+    assert ws["S3"].value == "=SUMIFS('Clean Data'!$Q$2:$Q$19,'Clean Data'!$D$2:$D$19,A3)"
+    assert ws["T3"].value == "=SUMIFS('Clean Data'!$T$2:$T$19,'Clean Data'!$D$2:$D$19,A3)"
+    assert ws["U2"].value == "n/a"  # the first month has no earlier month
+    assert ws["U3"].value == '=IF(S3=0,"n/a",T3/S3)'
+    # net revenue without customer: the four revenue line types, never fees or tests
+    v3 = ws["V3"].value
+    assert v3.count("SUMIFS('Clean Data'!$V$2:$V$19,") == 4
+    assert all(f'"{t}"' in v3 for t in ("product", "postage", "discount", "adjustment"))
+    assert '"fee"' not in v3 and '"test"' not in v3
+    assert ws["W3"].value == '=IF(H3<=0,"n/a",V3/H3)'
+    dash = kpi_book["Dashboard"]
+    assert [dash[f"A{r}"].value for r in range(22, 27)] == [
+        "Customers with a sale", "Repeat customers", "Repeat-customer rate",
+        "Net revenue without customer ID", "Share of net revenue without customer ID"]
+    assert dash["B22"].value == "=SUM(Monthly!S2:S7)-SUM(Monthly!T2:T7)"
+    assert dash["B23"].value == "=SUM('Clean Data'!$U$2:$U$19)"
+    assert dash["B24"].value == '=IF(B22=0,"n/a",B23/B22)'
+    assert dash["B26"].value == '=IF(B5<=0,"n/a",B25/B5)'
+    assert dash["A29"].value == "Data quality"
