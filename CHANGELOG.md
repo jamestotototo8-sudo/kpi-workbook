@@ -62,7 +62,13 @@ All notable changes to this project are listed here.
   of earlier changes (MAD at least 0.01, 6 earlier changes needed). Partial
   months are not tested; short files read `not enough history`. On the UCI
   extract the rules flag 17 of 23, 9 of 12 and 2 of 6 testable months.
-  Not yet written into the workbook.
+- Flags sheet: each unusual month under each rule, with the month it was
+  compared with, both net revenues, the change, the median, MAD and score for
+  the median/MAD rule, the limit, the numbers in words and the rule in full,
+  then a count of each result per rule. Monthly column AG (`flags`) counts the
+  rules that flag each month, and a conditional format shades the month, its
+  net revenue and that count when it is above 0. UCI extract: 28 flag rows
+  over 19 of 25 months.
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
@@ -84,6 +90,8 @@ All notable changes to this project are listed here.
   the cash rows; `reconcile` compares 31 cells per month and 29 on the
   Dashboard (816 on the UCI extract). `validate` also takes `--period-start`
   and `--period-end`, which the expense date check needs.
+- The workbook has a Flags sheet after Monthly, so the Expenses sheet (when
+  there is one) is now the sixth sheet; Monthly has a 33rd column, `flags`.
 
 ## [0.1.0] - 2026-12-04
 

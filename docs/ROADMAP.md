@@ -32,7 +32,7 @@ own tests; numbers go into the README only after the code has produced them.
 8. **Unusual-month flag rules with hand-checked series** (done: `flags.py`, `python -m kpi_workbook.flags`)
    What: flags.py with three stated rules: fixed month-over-month threshold, year-over-year change threshold, and median/MAD outlier test on YoY change; partial months excluded; too little history returns 'not enough history'. Why: a fixed MoM rule calls every seasonal peak unusual. Done when: small hand-checked series, including a MAD of zero and short history, give the expected flags.
 
-9. **Flags sheet with the rule written beside each flagged month**
+9. **Flags sheet with the rule written beside each flagged month** (done: Flags sheet, Monthly column AG and its conditional format)
    What: a Flags sheet and conditional formatting on Monthly that highlight flagged months, each with the rule text and the numbers that triggered it. Why: a flag without its rule cannot be checked by the reader. Done when: workbook tests assert the flagged rows, rule text and formatting ranges on a fixture.
 
 10. **Evaluate the flag rules on the Census Monthly Retail Trade series**

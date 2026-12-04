@@ -708,6 +708,34 @@ invoice in 50, so its months swing far more than the shop did; these counts
 show the rules running on real rows, not which rule is best. That is the job
 of the Census comparison.
 
+**In the workbook.** The Flags sheet has one row per unusual month and rule,
+with everything needed to redo the check by hand: the month and its net
+revenue, the month it was compared with and its net revenue, the change, the
+limit, the numbers in words and the rule as a sentence. For the median / MAD
+rule it also gives the median, the MAD and the score. Below the list, a small
+table counts how many months each rule called unusual, normal, not enough
+history, not comparable or partial. On Monthly, column AG (`flags`) counts
+how many rules list that month on the Flags sheet (`COUNTIF`), and the month,
+its net revenue and the count are shaded amber when the count is above 0.
+
+Worked example (made up, `tests/fixtures/synthetic_flags.csv`): the median /
+MAD example above as one sale a month. Rules 1 and 2 flag nothing (no month
+moves 25%), so the Flags sheet has a single row:
+
+| month | rule | net revenue | compared with | its revenue | change | median | MAD | score | limit |
+|---|---|---|---|---|---|---|---|---|---|
+| 2023-07 | mad | 120.00 | 2022-07 | 100.00 | +20.0% | +7.0% | 0.0200 | 4.38 | 3.5 |
+
+On Monthly, July 2023 (row 20) has 1 in column AG and is shaded; every other
+month has 0. The counts table reads: month over month 19 normal, 1 not enough
+history; year over year 8 normal, 12 not enough history; median / MAD 1
+unusual, 1 normal (August), 18 not enough history.
+
+The flags are written as values when the workbook is built, from the same
+SQL net revenue that `reconcile` checks against Monthly column H. If a sales
+line is edited inside the workbook, the KPI formulas update but the flags do
+not: rebuild the workbook.
+
 **What the rules do not know.** A flag says "look at this month", not "this
 month is wrong". The limits (25%, 25%, 3.5, 6 months, 0.01) are stated
 defaults, not tuned to any shop. Year-over-year rules compare the same
@@ -716,7 +744,6 @@ one more weekend, can still look unusual.
 
 ## 13. What the tool does not do yet
 
-Charts, the Flags sheet in the workbook and the test of the flag rules on
-Census data are planned in `docs/ROADMAP.md`. They are not in this version,
-and no result for them is claimed. The flag rules run from
-`python -m kpi_workbook.flags` but are not yet written into the workbook.
+Charts and the test of the flag rules on Census data are planned in
+`docs/ROADMAP.md`. They are not in this version, and no result for them is
+claimed.
