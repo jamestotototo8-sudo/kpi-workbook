@@ -32,6 +32,8 @@ jobs:
         run: kpi-workbook build data/sample/online_retail_ii_sample.csv --mapping uci -o out/uci_sample_kpis.xlsx --max-messages 5
       - name: Reconcile the recalculated workbook with SQL
         run: kpi-workbook reconcile data/sample/online_retail_ii_sample.csv --mapping uci --workbook out/uci_sample_kpis.xlsx
+      - name: Reconcile the made-up cash example (expenses and opening balance)
+        run: kpi-workbook reconcile tests/fixtures/synthetic_cash_sales.csv --expenses tests/fixtures/synthetic_cash_expenses.csv --period-start 2024-01-01 --period-end 2024-03-31 --opening-balance 500
       - name: Benchmark
         run: python benchmarks/bench.py --repeats 3 --output out/bench.json
       - uses: actions/upload-artifact@v4

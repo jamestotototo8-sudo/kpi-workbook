@@ -57,6 +57,21 @@ is stated beside them, because a repeat rate says nothing about it:
 Overall: customers = distinct customer_ids with a sale anywhere in the file,
 repeat customers = those who bought in two or more different months.
 
+Cash view: a simple month-by-month cash picture, not accounting. Sales are
+taken as paid in the month of the order (no credit terms are known), and
+expenses come from the optional Expenses sheet:
+- cash in         = net revenue of the month (refunds of returns lower it; fee
+                    and test lines are not counted: list real fees as expenses)
+- cash out        = sum of expense amounts dated in the month; not available
+                    when the file has no expense data
+- net cash flow   = cash in - cash out
+- opening balance = the stated --opening-balance for the first month, then the
+                    closing balance of the month before
+- closing balance = opening balance + net cash flow
+Without expense data, cash out, net cash flow and both balances are not
+available (NULL); without an opening balance, the two balances are not
+available. Cash in is always shown.
+
 Every calendar month of the data period appears, with zeros for months that
 have no lines, so growth is always measured against the month actually before
 it (and the month 12 rows up is the same month one year earlier).
@@ -70,7 +85,7 @@ from datetime import date
 from typing import Iterable
 
 from .line_types import LINE_TYPES
-from .validate import SaleLine
+from .validate import ExpenseLine, SaleLine
 
 SCHEMA = """
 -- filled from line_types.LINE_TYPES when the database is loaded
@@ -92,6 +107,20 @@ CREATE TABLE sales_lines (
     unit_price   REAL NOT NULL CHECK (unit_price > 0),
     unit_cost    REAL,
     amount       REAL NOT NULL
+);
+
+CREATE TABLE expense_lines (
+    source_row   INTEGER PRIMARY KEY,    -- row on the Expenses sheet
+    expense_date TEXT NOT NULL,          -- 'YYYY-MM-DD'
+    month        TEXT NOT NULL,          -- 'YYYY-MM'
+    category     TEXT NOT NULL,
+    amount       REAL NOT NULL CHECK (amount > 0)
+);
+
+-- exactly one row: whether expenses were supplied, and the stated opening balance
+CREATE TABLE cash_inputs (
+    has_expenses    INTEGER NOT NULL,
+    opening_balance REAL                 -- NULL when not stated
 );
 
 -- the data period: one row, or none when there are no lines and no stated period
@@ -254,6 +283,37 @@ SELECT SUM(gross_sales) AS gross_sales, SUM(returns) AS returns,
        SUM(fees_excluded) AS fees_excluded, SUM(test_excluded) AS test_excluded
 FROM monthly_base;
 
+CREATE VIEW monthly_cash_flow AS
+SELECT b.month,
+       b.net_revenue                                                    AS cash_in,
+       CASE WHEN i.has_expenses
+            THEN COALESCE((SELECT SUM(e.amount) FROM expense_lines e
+                           WHERE e.month = b.month), 0) END             AS cash_out,
+       i.has_expenses, i.opening_balance
+FROM monthly_base b CROSS JOIN cash_inputs i;
+
+-- balances need both the expenses and the opening balance
+CREATE VIEW monthly_cash AS
+SELECT month, cash_in, cash_out, cash_in - cash_out AS net_cash_flow,
+       CASE WHEN has_expenses AND opening_balance IS NOT NULL
+            THEN opening_balance + COALESCE(SUM(cash_in - cash_out) OVER (
+                     ORDER BY month ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)
+       END                                                              AS opening_balance,
+       CASE WHEN has_expenses AND opening_balance IS NOT NULL
+            THEN opening_balance + SUM(cash_in - cash_out) OVER (
+                     ORDER BY month ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+       END                                                              AS closing_balance
+FROM monthly_cash_flow;
+
+CREATE VIEW totals_cash AS
+SELECT (SELECT COALESCE(SUM(cash_in), 0) FROM monthly_cash)             AS cash_in,
+       (SELECT CASE WHEN has_expenses THEN
+                   (SELECT COALESCE(SUM(amount), 0) FROM expense_lines) END
+        FROM cash_inputs)                                               AS cash_out,
+       (SELECT opening_balance FROM cash_inputs)                        AS stated_opening_balance,
+       (SELECT closing_balance FROM monthly_cash ORDER BY month DESC LIMIT 1)
+                                                                        AS closing_balance;
+
 -- one row per line type, including types with no lines
 CREATE VIEW line_type_totals AS
 SELECT n.line_type, COUNT(l.source_row) AS lines, COALESCE(SUM(l.amount), 0) AS amount
@@ -296,6 +356,12 @@ class MonthKpi:
     days_in_month: int = 0
     days_covered: int = 0
     month_status: str = "full"
+    # cash view; None means not available (see the module notes)
+    cash_in: float = 0.0
+    cash_out: float | None = None
+    net_cash_flow: float | None = None
+    opening_balance: float | None = None
+    closing_balance: float | None = None
 
     @property
     def partial(self) -> bool:
@@ -332,6 +398,14 @@ class Totals:
     repeat_rate: float | None = None
     revenue_no_customer: float = 0.0
     no_customer_share: float | None = None
+    cash_in: float = 0.0
+    cash_out: float | None = None
+    stated_opening_balance: float | None = None
+    closing_balance: float | None = None
+
+    @property
+    def net_cash_flow(self) -> float | None:
+        return None if self.cash_out is None else self.cash_in - self.cash_out
 
 
 @dataclass(frozen=True)
@@ -361,8 +435,12 @@ def data_period(lines: Iterable[SaleLine], start: date | None = None,
 
 
 def load(lines: Iterable[SaleLine], period_start: date | None = None,
-         period_end: date | None = None) -> sqlite3.Connection:
+         period_end: date | None = None, expenses: Iterable[ExpenseLine] | None = None,
+         opening_balance: float | None = None) -> sqlite3.Connection:
+    """`expenses` None or empty means no expense data; `opening_balance` None
+    means not stated. Expenses must lie in the data period (expenses.py checks)."""
     lines = list(lines)
+    expenses = list(expenses or [])
     period = data_period(lines, period_start, period_end)
     con = sqlite3.connect(":memory:")
     con.execute("PRAGMA foreign_keys = ON")
@@ -375,6 +453,10 @@ def load(lines: Iterable[SaleLine], period_start: date | None = None,
           ln.order_date.strftime("%Y-%m"), ln.customer_id, ln.product_id, ln.line_type,
           ln.quantity,
           ln.unit_price, ln.unit_cost, ln.amount) for ln in lines))
+    con.executemany("INSERT INTO expense_lines VALUES (?,?,?,?,?)",
+                    ((e.row, e.expense_date.isoformat(), e.month, e.category, e.amount)
+                     for e in expenses))
+    con.execute("INSERT INTO cash_inputs VALUES (?,?)", (int(bool(expenses)), opening_balance))
     if period is not None:
         con.execute("INSERT INTO period VALUES (?,?,?)",
                     (period.start.isoformat(), period.end.isoformat(), int(period.stated)))
@@ -392,29 +474,34 @@ def period(con: sqlite3.Connection) -> Period | None:
 MARGIN_FIELDS = "revenue_with_cost, cost_of_goods, gross_margin, margin_pct, cost_coverage"
 REPEAT_FIELDS = ("r.customers, r.repeat_customers, r.repeat_rate, r.revenue_no_customer, "
                  "r.no_customer_share")
+CASH_FIELDS = ("c.cash_in, c.cash_out, c.net_cash_flow, c.opening_balance, "
+               "c.closing_balance")
 MONTH_FIELDS = ("k.month, k.gross_sales, k.returns, k.product_revenue, k.postage, "
                 "k.discounts, k.adjustments, k.net_revenue, k.orders, k.lines, k.aov, "
                 "k.mom_growth, k.fees_excluded, k.test_excluded, " + MARGIN_FIELDS + ", "
                 + REPEAT_FIELDS + ", k.yoy_growth, k.days_in_month, k.days_covered, "
-                "k.month_status")
+                "k.month_status, " + CASH_FIELDS)
 TOTAL_FIELDS = ("t.gross_sales, t.returns, t.product_revenue, t.postage, t.discounts, "
                 "t.adjustments, t.net_revenue, t.orders, t.aov, t.fees_excluded, "
-                "t.test_excluded, " + MARGIN_FIELDS + ", " + REPEAT_FIELDS)
+                "t.test_excluded, " + MARGIN_FIELDS + ", " + REPEAT_FIELDS + ", c.cash_in, c.cash_out, "
+                "c.stated_opening_balance, c.closing_balance")
 
 
 def monthly(con: sqlite3.Connection) -> list[MonthKpi]:
     rows = con.execute(f"SELECT {MONTH_FIELDS} FROM monthly_kpis k "
                        "JOIN monthly_margin USING (month) "
                        "JOIN monthly_repeat r ON r.month = k.month "
+                       "JOIN monthly_cash c ON c.month = k.month "
                        "ORDER BY k.month").fetchall()
     return [MonthKpi(*r) for r in rows]
 
 
 def totals(con: sqlite3.Connection) -> Totals:
     row = con.execute(f"SELECT {TOTAL_FIELDS} FROM totals t CROSS JOIN totals_margin "
-                      "CROSS JOIN totals_repeat r").fetchone()
+                      "CROSS JOIN totals_repeat r CROSS JOIN totals_cash c").fetchone()
     if row[0] is None:
-        return Totals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, None, 0.0, 0.0)
+        return Totals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, None, 0.0, 0.0,
+                      stated_opening_balance=row[-2])
     return Totals(*row)
 
 
@@ -427,6 +514,11 @@ def latest_full_month(months: list[MonthKpi]) -> MonthKpi | None:
 def has_cost_data(con: sqlite3.Connection) -> bool:
     """True when at least one product line has a unit cost."""
     return bool(con.execute("SELECT has_cost FROM cost_data").fetchone()[0])
+
+
+def has_expense_data(con: sqlite3.Connection) -> bool:
+    """True when at least one expense row was supplied and accepted."""
+    return bool(con.execute("SELECT has_expenses FROM cash_inputs").fetchone()[0])
 
 
 def line_type_totals(con: sqlite3.Connection) -> list[LineTypeTotal]:

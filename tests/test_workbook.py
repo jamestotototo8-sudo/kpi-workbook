@@ -102,7 +102,7 @@ def test_rejected_rows_sheet_lists_reason_and_fix(tmp_path):
                            "date not readable")
     assert rows[1][6] == "05/01/2024"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(33, 49)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(38, 54)}
     assert quality["Rows read"] == 13 and quality["Rows accepted"] == 4
     assert quality["Rows rejected"] == 9 and quality["  warning W201"] == 1
 
@@ -144,7 +144,7 @@ def test_unmatched_cancellations_sheet_lists_hand_checked_lines(tmp_path):
     ]
     assert ws["I2"].value == "=G2*H2" and ws["M3"].value == "=-L3*H3"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(33, 49)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(38, 54)}
     assert quality["Cancellation lines checked"] == 7
     assert (quality["  matched"], quality["  partly matched"], quality["  unmatched"],
             quality["  no customer"]) == (3, 1, 2, 1)
@@ -236,4 +236,4 @@ def test_customer_columns_and_formulas(kpi_book):
     assert dash["B23"].value == "=SUM('Clean Data'!$U$2:$U$19)"
     assert dash["B24"].value == '=IF(B22=0,"n/a",B23/B22)'
     assert dash["B26"].value == '=IF(B5<=0,"n/a",B25/B5)'
-    assert dash["A33"].value == "Data quality"
+    assert dash["A38"].value == "Data quality"

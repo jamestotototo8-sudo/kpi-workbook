@@ -10,9 +10,10 @@ order value and month-over-month growth work end to end, cancellations without a
 matching sale are listed, gross margin is shown when unit cost is supplied, the
 repeat-customer rate is shown with the share of revenue that has no customer
 ID, year-over-year growth is shown with partial first and last months marked
-and kept out of growth, and the workbook formulas are checked against SQL
-after recalculation in LibreOffice. The cash view, charts and unusual-month
-flags are planned in `docs/ROADMAP.md`.
+and kept out of growth, a cash view (cash in, cash out and a running balance)
+is shown when expenses and an opening balance are supplied, and the workbook
+formulas are checked against SQL after recalculation in LibreOffice. Charts
+and unusual-month flags are planned in `docs/ROADMAP.md`.
 
 ## Problem
 
@@ -25,7 +26,7 @@ revenue number nobody can trace back to the lines it came from.
 ## Approach
 
 1. **Template.** A documented set of columns (`kpi-workbook template` writes a
-   blank one with a help sheet). Other exports are read through a header
+   blank Sales sheet, an optional Expenses sheet and a help sheet). Other exports are read through a header
    mapping; `--mapping uci` reads the public UCI Online Retail II file.
 2. **Validate and quarantine.** Every row is checked (dates, whole-number
    quantities, zero or negative prices, exact duplicates, cancellations with a
@@ -68,15 +69,24 @@ revenue number nobody can trace back to the lines it came from.
    last year) are `n/a` whenever either month is partial, and year-over-year
    is `n/a` with under 12 months of history. The Dashboard reports growth for
    the latest full month.
-9. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
+9. **Cash view, only with expenses and an opening balance.** Expense rows
+   (date, category, positive amount) come from the Expenses sheet of an
+   .xlsx file or from `--expenses FILE`, and are checked like sales rows
+   (plus E110, amount zero or negative, and E111, date outside the data
+   period). Per month: cash in = net revenue (sales taken as paid in the
+   month of the order), cash out = expenses, net cash flow, and opening and
+   closing balance from `--opening-balance`. Without expenses, cash out and
+   the balance read `not available: no expense data`; without an opening
+   balance, the balance reads `not available: no opening balance`.
+10. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet (filtered by
    month and line type), and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
-10. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
+11. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
    other error cells on every sheet.
-11. **Undefined is not zero.** AOV with no orders, growth after a month with
+12. **Undefined is not zero.** AOV with no orders, growth after a month with
    zero or negative revenue, margin % in a month without costed revenue, and
    the repeat rate in the first month or a month without customers, are shown
    as `n/a`, never as 0.
@@ -94,11 +104,14 @@ flowchart LR
     T[template.py<br/>column definitions] --> R
     R --> V[validate.py<br/>row checks, error codes]
     LT[line_types.py<br/>product / postage / fee ...] --> V
+    C --> E[expenses.py<br/>Expenses sheet or --expenses,<br/>row checks, quarantine]
+    E --> Q
+    E --> W
     C --> CA[cancellations.py<br/>match each cancellation<br/>to earlier sales]
     CA --> W
     V --> C[clean.py<br/>accept / quarantine,<br/>row conservation]
     C --> Q[kpi_sql.py<br/>SQLite views]
-    C --> W[workbook.py<br/>Dashboard, Monthly, Line Types,<br/>Clean Data, Rejected Rows,<br/>Unmatched Cancellations]
+    C --> W[workbook.py<br/>Dashboard, Monthly, Line Types,<br/>Clean Data, Expenses, Rejected Rows,<br/>Unmatched Cancellations]
     Q --> W
     W --> X[[KPI workbook .xlsx]]
     X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL]
@@ -108,13 +121,14 @@ flowchart LR
 
 | module | one job |
 |---|---|
-| `template.py` | the column definitions, the blank template, header mappings |
+| `template.py` | the sales and expense column definitions, the blank template, header mappings |
 | `reader.py` | read CSV or the first (or named) sheet of an .xlsx into raw rows |
 | `validate.py` | check one row; return the parsed line or issues with codes |
 | `line_types.py` | the product_id code table: product, postage, discount, adjustment, fee or test, and why |
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
+| `expenses.py` | find the expense rows (Expenses sheet or `--expenses`); accept or reject each; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
-| `kpi_sql.py` | load lines into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, totals and line-type totals as SQL views |
+| `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, cash in, cash out and running balance, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
@@ -153,6 +167,7 @@ online giftware retailer, 2009-12 to 2011-12; about 1 in 50 invoices, see
 | matched to an earlier sale / partly / unmatched | 21 / 1 / 317 |
 | value without a matching sale (GBP) | -6,642.62 |
 | gross margin | not available: no cost data |
+| cash in / cash out / closing balance | 420,442.17 / not available: no expense data / not available: no expense data or opening balance |
 | customers with a sale / repeat customers | 585 / 89 |
 | repeat-customer rate | 15.2% |
 | net revenue without a customer ID (GBP, share of net revenue) | 42,006.56 (10.0%) |
@@ -180,6 +195,22 @@ where one product has no cost, `build` prints
 `gross margin: 16.00  margin %: 40.0%  cost of goods: 24.00  revenue with unit cost: 40.00  cost coverage: 55.6%`.
 No finding is drawn from that file; it is worked through by hand in
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
+### Cash view: only on a made-up file
+
+The UCI file has sales only, so on it `build` prints cash in (420,442.17,
+equal to net revenue) and `not available` for cash out and the balance,
+with the reason. The cash view working is shown only on two made-up test
+files, `tests/fixtures/synthetic_cash_sales.csv` and
+`tests/fixtures/synthetic_cash_expenses.csv`; no finding is drawn from them:
+
+    kpi-workbook build tests/fixtures/synthetic_cash_sales.csv --expenses tests/fixtures/synthetic_cash_expenses.csv --period-start 2024-01-01 --period-end 2024-03-31 --opening-balance 500 -o out/cash.xlsx
+
+prints `expense rows read: 13  accepted: 6  rejected: 7` (one each of
+E101, E102, E104, E108 and E111, two of E110) and
+`cash: opening balance 500.00  cash in 685.00  cash out 635.50  net cash flow 49.50  closing balance 549.50`.
+Month by month the balance is 550.00, 445.00 and 549.50, worked through by
+hand in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
 ### Repeat customers: the extract against the full file
 
@@ -266,18 +297,27 @@ of each line type, with SQL:
 | synthetic repeat-customer fixture, 4 months | 140 | 140 | 0 |
 | synthetic partial-month fixture, 15 months | 426 | 426 | 0 |
 
-A month has 26 KPI cells (gross sales, returns, product revenue, postage,
-discounts, adjustments, net revenue, orders, AOV, growth, fees, test lines,
+Before the cash view, a month had 26 KPI cells (gross sales, returns,
+product revenue, postage, discounts, adjustments, net revenue, orders, AOV, growth, fees, test lines,
 revenue with unit cost, cost of goods, gross margin, margin %, cost coverage,
 customers, repeat customers, repeat rate, net revenue without customer ID and
 its share, year-over-year growth, days in month, days covered and the
-full/partial status), the Dashboard has 24 (the totals, and the latest full
+full/partial status), the Dashboard had 24 (the totals, and the latest full
 month with its two growth figures) and the Line Types sheet 6 x 2 (lines,
 amount), so 25 x 26 + 24 + 12 = 686. Recalculation took 1.6 seconds. `n/a`
 cells count as matched only when SQL also has no value, and without cost data
 the margin cells must read `not available: no cost data`. The fixture rows
 come from `kpi-workbook reconcile tests/fixtures/<file>.csv`. CI runs the same
 command on Ubuntu with `libreoffice-calc`.
+
+The table was measured before the cash view was added. With the five cash
+cells (cash in, cash out, net cash flow, opening and closing balance) a month
+has 31 KPI cells and the Dashboard 29, so `reconcile` compares 816 cells on the
+UCI extract (25 x 31 + 29 + 12), 134 on the made-up cash files, and 227, 103,
+134, 165 and 506 on the five fixtures above. Those recalculations run in CI;
+LibreOffice is not installed on the machine this change was made on, so they
+were not repeated here. Without expense data the cash cells after cash in
+must give the reason, as the margin cells do.
 
 Speed, from `python benchmarks/bench.py` (median of 5 runs, Python 3.12.14,
 macOS on Apple silicon; full output in `benchmarks/results.json`):
@@ -307,8 +347,14 @@ Requires Python 3.10 or newer.
     kpi-workbook build my_sales.xlsx -o kpis.xlsx --period-start 2024-01-01 --period-end 2024-06-30
                                                        # the file covers whole months, although
                                                        # the first sale was on the 3rd
+    kpi-workbook build my_shop.xlsx -o kpis.xlsx --opening-balance 2500
+                                                       # with an Expenses sheet in the same
+                                                       # file: cash in, cash out and balance
+    kpi-workbook build my_sales.csv --expenses my_expenses.csv --opening-balance 2500 -o kpis.xlsx
     kpi-workbook reconcile my_sales.xlsx --workbook kpis.xlsx
                                                        # recalculate; exit 4 if a KPI differs
+                                                       # (give it the same --expenses and
+                                                       # --opening-balance as build)
 
     # the real UCI extract, read with its own header names
     kpi-workbook build data/sample/online_retail_ii_sample.csv --mapping uci -o out/uci.xlsx
@@ -324,8 +370,15 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 ## Limitations
 
 - Only revenue, orders, AOV, month-over-month and year-over-year growth,
-  gross margin and the repeat-customer rate exist so far. The cash view,
-  charts and flags are not built yet, and no result is claimed for them.
+  gross margin, the repeat-customer rate and the cash view exist so far.
+  Charts and flags are not built yet, and no result is claimed for them.
+- The cash view is a simple cash picture, not accounting. Every sale counts
+  as cash in the month of the order: invoices paid later, card settlement
+  delays and VAT are not known. Fee lines on the sales sheet (bank charges)
+  are not cash out; list them on the Expenses sheet. A supplier refund
+  cannot be entered (E110 rejects negative amounts). Expenses must lie
+  inside the sales period (E111), so rent paid on the 1st of a month whose
+  first sale is on the 3rd needs `--period-start`.
 - Without a stated period, a month counts as partial when the first sale is
   after its 1st or the last sale before its last day. A shop that sold nothing
   on 1 January would see a whole January marked partial; state the period

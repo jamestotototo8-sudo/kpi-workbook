@@ -5,19 +5,22 @@ been calculated when the file is saved. This module:
 
 1. opens the file in LibreOffice without a window (headless), forces a full
    recalculation and saves a copy with the calculated values;
-2. reads every KPI cell of the Monthly sheet (26 per month: gross sales,
+2. reads every KPI cell of the Monthly sheet (31 per month: gross sales,
    returns, product revenue, postage, discounts, adjustments, net revenue,
    orders, AOV, growth, fees, test lines, revenue with cost, cost of goods,
    gross margin, margin %, cost coverage, customers, repeat customers, repeat
    rate, net revenue without customer ID and its share, year-over-year growth,
-   days in month, days covered and the full/partial label), of the Dashboard
-   (the 24 headline KPIs) and of the Line Types sheet (lines and amount per
-   type);
+   days in month, days covered, the full/partial label, cash in, cash out,
+   net cash flow, opening and closing balance), of the Dashboard (the 24
+   headline KPIs and the 5 cash cells) and of the Line Types sheet (lines and
+   amount per type);
 3. compares each one with the value from kpi_sql. Two numbers match when they
    differ by at most TOLERANCE (half a penny, or 0.005 for a ratio).
    'n/a' matches only 'n/a': an undefined KPI must not come back as a number.
    A text KPI (the 'full'/'partial' label, the latest full month) must be equal.
    Without cost data the margin cells must read 'not available: no cost data';
+   a cash cell that cannot be calculated must give its reason (no expense
+   data, no opening balance, or both);
 4. scans every cell of every sheet for spreadsheet errors such as #REF!,
    #DIV/0! or #VALUE!.
 
@@ -38,7 +41,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from .kpi_sql import LineTypeTotal, MonthKpi, Totals, latest_full_month
-from .workbook import NO_COST_DATA, NOT_AVAILABLE
+from .workbook import CASH_FIELDS, NO_COST_DATA, NOT_AVAILABLE, cash_not_available
 
 TOLERANCE = 0.005
 MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
@@ -52,7 +55,8 @@ MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "product_revenue",
                    "R": "cost_coverage", "S": "customers", "T": "repeat_customers",
                    "U": "repeat_rate", "V": "revenue_no_customer", "W": "no_customer_share",
                    "X": "yoy_growth", "Y": "days_in_month", "Z": "days_covered",
-                   "AA": "month_status"}
+                   "AA": "month_status", "AB": "cash_in", "AC": "cash_out",
+                   "AD": "net_cash_flow", "AE": "opening_balance", "AF": "closing_balance"}
 MARGIN_FIELDS = ("revenue_with_cost", "cost_of_goods", "gross_margin", "margin_pct",
                  "cost_coverage")
 # Dashboard: cell -> (label written in column A, Totals field or latest full month field)
@@ -79,7 +83,12 @@ DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B25": ("Net revenue without customer ID", "revenue_no_customer"),
                    "B26": ("Share of net revenue without customer ID", "no_customer_share"),
                    "B27": ("Latest full month", "month"),
-                   "B28": ("Year-over-year growth, latest full month", "yoy_growth")}
+                   "B28": ("Year-over-year growth, latest full month", "yoy_growth"),
+                   "B31": ("Opening balance (stated)", "stated_opening_balance"),
+                   "B32": ("Cash in", "cash_in"),
+                   "B33": ("Cash out", "cash_out"),
+                   "B34": ("Net cash flow", "net_cash_flow"),
+                   "B35": ("Closing balance, end of period", "closing_balance")}
 # Dashboard fields read from the latest full month instead of the totals
 LATEST_FULL_FIELDS = ("mom_growth", "month", "yoy_growth")
 # Line Types sheet: column letter -> LineTypeTotal field; one row per type from row 2
@@ -157,6 +166,16 @@ def dashboard_expected(name: str, months: list[MonthKpi], totals: Totals):
     return getattr(totals, name)
 
 
+def not_available_text(name: str, months: list[MonthKpi], totals: Totals) -> str:
+    """The text a cell for KPI `name` must hold when SQL has no value for it."""
+    if name in MARGIN_FIELDS and months and all(m.revenue_with_cost is None for m in months):
+        return NO_COST_DATA  # no cost data at all
+    if name in CASH_FIELDS:
+        return cash_not_available(name, totals.cash_out is not None,
+                                  totals.stated_opening_balance is not None) or NOT_AVAILABLE
+    return NOT_AVAILABLE
+
+
 def find_soffice() -> str:
     candidates = [os.environ.get("KPI_WORKBOOK_SOFFICE"), shutil.which("soffice"),
                   shutil.which("libreoffice"), MACOS_SOFFICE]
@@ -204,11 +223,9 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
                 if cell.data_type == "e":
                     report.error_cells.append((ws.title, cell.coordinate, str(cell.value)))
 
-    # no cost data: SQL gives None for every margin field, the workbook the reason
-    no_cost = bool(months) and all(m.revenue_with_cost is None for m in months)
-
+    # no cost or expense data: SQL gives None, the workbook the reason
     def na(name: str) -> str:
-        return NO_COST_DATA if no_cost and name in MARGIN_FIELDS else NOT_AVAILABLE
+        return not_available_text(name, months, totals)
 
     monthly = wb["Monthly"]
     month_rows = sum(1 for (v,) in monthly.iter_rows(min_row=2, max_col=1, values_only=True)

@@ -1,0 +1,14 @@
+date,category,amount,description
+2024-01-01,rent,150.00,made-up shop rent January
+2024-01-15,stock,80.00,made-up stock purchase
+2024-02-01,rent,150.00,made-up shop rent February
+2024-02-20,wages,60.00,made-up part-time wages
+2024-03-01,rent,150.00,made-up shop rent March
+2024-03-18,stock,45.50,made-up stock purchase
+2024-02-30,stock,10.00,made-up: no 30 February
+2024-03-05,,20.00,made-up: category left blank
+2024-03-06,stock,£12.00,made-up: currency sign in the amount
+2024-03-07,stock,0,made-up: nothing paid
+2024-03-08,stock,-5.00,made-up: a refund typed as an expense
+2024-03-01,rent,150.00,made-up shop rent March
+2024-04-02,rent,150.00,made-up shop rent April
