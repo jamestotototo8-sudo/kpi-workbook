@@ -45,7 +45,12 @@ def run_once(path: Path, mapping: str, out_dir: Path) -> tuple[dict, dict]:
     facts = {"rows_read": result.rows_read, "accepted": len(result.accepted),
              "rejected": len(result.rejected), "rejected_by_code": result.rejected_by_code(),
              "warnings_by_code": result.warnings_by_code(), "months": len(months),
-             "net_revenue": round(totals.net_revenue, 2), "orders": totals.orders,
+             "net_revenue": round(totals.net_revenue, 2),
+             "product_revenue": round(totals.product_revenue, 2),
+             "postage": round(totals.postage, 2), "discounts": round(totals.discounts, 2),
+             "adjustments": round(totals.adjustments, 2),
+             "fees_excluded": round(totals.fees_excluded, 2),
+             "test_excluded": round(totals.test_excluded, 2), "orders": totals.orders,
              "aov": None if totals.aov is None else round(totals.aov, 2)}
     return times, facts
 
