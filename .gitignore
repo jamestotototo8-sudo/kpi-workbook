@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# downloaded public files (large); fetch with `python -m kpi_workbook.fetch`
+data/raw/
+# generated outputs
+out/
+# planning file kept outside the repo history
+.jobmax_issues.json
