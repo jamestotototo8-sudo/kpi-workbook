@@ -321,6 +321,8 @@ def test_reconcile_command(tmp_path, capsys):
     # without a stated period January and June are partial: 6 x 31 + 29 + 12 cells
     assert "KPI cells compared: 227  matched: 227  mismatched: 0  (tolerance 0.005)" in out
     assert "error cells (#REF!, #DIV/0!, #VALUE!, ...): 0" in out
+    # 15 headline KPIs, 5 data-quality cells and 3 flag-rule counts on Summary
+    assert "Summary cells equal to the cell they copy: 23 of 23" in out
 
     # a workbook built from another file must not pass
     other = tmp_path / "uci.xlsx"

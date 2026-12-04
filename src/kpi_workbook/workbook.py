@@ -1,6 +1,9 @@
 """Write the KPI workbook: KPI cells are live formulas over the Clean Data sheet.
 
 Sheets:
+- Summary       one printable page for the owner: headline KPIs, data quality
+                and how many months each flag rule calls unusual. Every value
+                is a formula over the Dashboard, Flags or Monthly sheet
 - Dashboard     headline KPIs (formulas over Monthly), the stated opening
                 balance and the cash totals, and data-quality counts; beside
                 them two native charts that read the Monthly sheet: a bar
@@ -38,6 +41,10 @@ Sheets:
                 each cancellation line with no (or not enough) earlier sale of the
                 same product to the same customer, or with no customer ID
                 (cancellations.py); its unmatched value is a formula
+- Definitions   every KPI, data-period and cash term, flag rule and result,
+                data-quality count, validation code and line type in plain
+                words (definitions.py), with where it is in the workbook and
+                the section of docs/HOW_IT_WORKS.md that works an example
 
 Text from the input file is always stored as text, so a value such as
 '=HYPERLINK(...)' or '+1-2' is shown as written and never runs as a formula.
@@ -53,12 +60,13 @@ from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.chart.marker import DataPoint
 from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.formatting.rule import FormulaRule
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from .cancellations import (MATCHED, NO_CUSTOMER, PARTLY, UNMATCHED, CancellationReport,
                             match_cancellations)
 from .clean import CleanResult, record_as_text
+from .definitions import DEFINITIONS, RULE_NAMES
 from .expenses import ExpenseResult
 from .flags import (MAD_SCORE_LIMIT, MOM_LIMIT, RULES, YOY_LIMIT, Flag, Point,
                     all_flags, rule_text, series_from_months, status_counts,
@@ -95,6 +103,44 @@ REVENUE_CHART_TITLE = "Net revenue by month (light bar = partial month)"
 GROWTH_CHART_TITLE = "Month-over-month growth (no point = n/a)"
 REVENUE_CHART_ANCHOR, GROWTH_CHART_ANCHOR = "E4", "E22"
 BAR_COLOUR, PARTIAL_BAR_COLOUR = "1F4E79", "F4B183"
+# Summary: Dashboard labels shown, each with a note on how to read it
+SUMMARY_KPIS = (
+    ("Period start", "Taken from the order dates or stated; see the Dashboard."),
+    ("Period end", "The first and last day of the data period."),
+    ("Latest full month", "The growth figures below are for this month."),
+    ("Net revenue", "Products, postage, discounts and adjustments; no fees or tests."),
+    ("Orders", "Distinct orders with at least one sold product line."),
+    ("Average order value", "Gross sales / orders."),
+    ("Month-over-month growth, latest full month", "n/a when it cannot be measured."),
+    ("Year-over-year growth, latest full month", "n/a with under 12 months of history."),
+    ("Gross margin", "Only lines with a unit cost: read with cost coverage."),
+    ("Margin %", "Gross margin / revenue with unit cost."),
+    ("Cost coverage", "Share of gross sales the margin speaks for."),
+    ("Repeat-customer rate", "Read with the share without customer ID below."),
+    ("Share of net revenue without customer ID",
+     "Net revenue that no customer can be tied to."),
+    ("Net cash flow", "Cash in (net revenue) - expenses."),
+    ("Closing balance, end of period", "Opening balance + net cash flow."),
+)
+# Summary: (label, Dashboard label, note); a label missing from the Dashboard
+# (expense rows without an Expenses sheet) is left out
+SUMMARY_QUALITY = (
+    ("Rows read", "Rows read", "Rows read = rows accepted + rows rejected."),
+    ("Rows accepted", "Rows accepted", "Every KPI uses only these rows."),
+    ("Rows rejected", "Rows rejected", "Each is on Rejected Rows with its reason and fix."),
+    ("Expense rows rejected", "Expense rows rejected",
+     "Each is on Rejected Rows with its reason and fix."),
+    ("Cancellation lines without a matching sale", UNMATCHED,
+     "No earlier sale of the product to the customer in the file."),
+    ("Value without a matching sale", "Value without a matching sale",
+     "Lowers revenue with no sale to offset it. See Unmatched Cancellations."),
+)
+SUMMARY_TITLE = "KPI summary"
+SUMMARY_NOTE = ("Every value on this page is a formula over the Dashboard, Flags and "
+                "Monthly sheets. n/a means the KPI cannot be measured on this data; "
+                "each term is explained on the Definitions sheet.")
+DEFINITION_HEADERS = ["term", "group", "where in this workbook", "definition",
+                      "not available when", "docs/HOW_IT_WORKS.md section"]
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
                  "product_id", "description", "line_type", "quantity", "unit_price",
@@ -525,7 +571,8 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
                      cancellations: CancellationReport, cost_data: bool,
                      last_clean_row: int, period: Period | None,
                      expenses: ExpenseResult | None = None, has_expenses: bool = False,
-                     opening_balance: float | None = None) -> None:
+                     opening_balance: float | None = None) -> dict[str, int]:
+    """Returns the row of each label in column A (indented labels stripped)."""
     ws["A1"] = "KPI workbook"
     ws["A1"].font = Font(bold=True, size=14)
     put_text(ws["A2"], f"Source: {source_name}")
@@ -678,6 +725,110 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
     ws.column_dimensions["A"].width = 32
     ws.column_dimensions["B"].width = 16
     ws.column_dimensions["C"].width = 80
+    return {str(c.value).strip(): c.row for c in ws["A"][4:] if c.value is not None}
+
+
+def flag_count_rows(last_flag_row: int) -> dict[str, int]:
+    """Flags sheet row of each rule in the count table _write_flags writes two
+    rows below the flag list (below the 'no month is unusual' line if none)."""
+    header = max(last_flag_row, 2) + 2
+    return {rule: header + i for i, rule in enumerate(RULES, 1)}
+
+
+def _section(ws, r: int, title: str) -> None:
+    for c, text in enumerate((title, "Value", "How to read it"), 1):
+        cell = ws.cell(r, c, text)
+        cell.font = HEADER_FONT
+        cell.fill = HEADER_FILL
+
+
+def _write_summary(ws, dashboard_ws, dash_rows: dict[str, int], source_name: str,
+                   last_month_row: int, last_flag_row: int) -> int:
+    """One printable page: headline KPIs and data quality copied from the
+    Dashboard (=Dashboard!B<row>, with the Dashboard's number format), then how
+    many months each flag rule calls unusual (from the Flags count table) and
+    how many months at least one rule flags (from Monthly column AG).
+    Returns the last row of the page."""
+    ws["A1"] = SUMMARY_TITLE
+    ws["A1"].font = Font(bold=True, size=14)
+    put_text(ws["A2"], f"Source: {source_name}")
+    wrap = Alignment(wrap_text=True, vertical="top")
+    # a long 'not available: ...' text wraps inside the value cell, not cut off
+    value_wrap = Alignment(wrap_text=True, vertical="top", horizontal="right")
+
+    def copy(r: int, label: str, dash_label: str, note: str, count: bool = False) -> None:
+        dr = dash_rows[dash_label]
+        ws.cell(r, 1, label).alignment = wrap
+        value = ws.cell(r, 2, f"=Dashboard!B{dr}")
+        fmt = dashboard_ws.cell(dr, 2).number_format
+        # the data-quality counts are plain numbers on the Dashboard
+        value.number_format = "#,##0" if count and fmt == "General" else fmt
+        value.alignment = value_wrap
+        ws.cell(r, 3, note).alignment = wrap
+
+    r = 4
+    _section(ws, r, "Headline KPIs")
+    for label, note in SUMMARY_KPIS:
+        r += 1
+        copy(r, label, label, note)
+    r += 2
+    _section(ws, r, "Data quality")
+    for label, dash_label, note in SUMMARY_QUALITY:
+        if dash_label in dash_rows:
+            r += 1
+            copy(r, label, dash_label, note, count=True)
+    r += 2
+    _section(ws, r, "Unusual months")
+    for rule, fr in flag_count_rows(last_flag_row).items():
+        r += 1
+        ws.cell(r, 1, f"Months unusual, {RULE_NAMES[rule]} rule").alignment = wrap
+        ws.cell(r, 2, f"=Flags!B{fr}").alignment = value_wrap
+        ws.cell(r, 3, f'="of "&(Flags!B{fr}+Flags!C{fr})&" months the rule could test"'
+                ).alignment = wrap
+    lr = max(last_month_row, 2)
+    r += 1
+    ws.cell(r, 1, "Months flagged by at least one rule").alignment = wrap
+    ws.cell(r, 2, f'=COUNTIF(Monthly!{FLAG_COLUMN}2:{FLAG_COLUMN}{lr},">0")'
+            ).alignment = value_wrap
+    ws.cell(r, 3, f'="of "&COUNTA(Monthly!A2:A{lr})&" months; each is on the Flags sheet '
+                  f'with its rule and numbers"').alignment = wrap
+    r += 2
+    ws.cell(r, 1, SUMMARY_NOTE).alignment = wrap
+    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
+    ws.row_dimensions[r].height = 45
+    for col, width in zip("ABC", (40, 22, 50)):
+        ws.column_dimensions[col].width = width
+    # one portrait page when printed or saved as PDF
+    ws.print_area = f"A1:C{r}"
+    ws.page_setup.orientation = "portrait"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 1
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_options.horizontalCentered = True
+    return r
+
+
+def _write_definitions(ws, dash_rows: dict[str, int]) -> None:
+    """One row per entry of definitions.DEFINITIONS, with where it is in this
+    workbook: its Dashboard cell (when the term is a Dashboard label), its
+    Monthly column and any other place."""
+    _header(ws, DEFINITION_HEADERS)
+    monthly_col = {h: get_column_letter(i) for i, h in enumerate(MONTHLY_HEADERS, 1)}
+    wrap = Alignment(wrap_text=True, vertical="top")
+    for r, d in enumerate(DEFINITIONS, start=2):
+        where = []
+        if d.term in dash_rows:
+            where.append(f"Dashboard B{dash_rows[d.term]}")
+        if d.monthly:
+            where.append(f"Monthly {monthly_col[d.monthly]} ({d.monthly})")
+        if d.where:
+            where.append(d.where)
+        for c, text in enumerate((d.term, d.group, "; ".join(where), d.meaning,
+                                  d.not_available, f"section {d.section}"), 1):
+            put_text(ws.cell(r, c), text)
+            ws.cell(r, c).alignment = wrap
+    for col, width in zip("ABCDEF", (36, 15, 34, 80, 44, 14)):
+        ws.column_dimensions[col].width = width
 
 
 def _monthly_ref(monthly_ws, col: str, last_month_row: int, header: bool) -> Reference:
@@ -757,19 +908,21 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
             f"{len(result.accepted):,} accepted lines do not fit on one Excel sheet "
             f"(limit {EXCEL_MAX_ROWS - 1:,} data rows). Split the file by period.")
     wb = Workbook()
-    dashboard = wb.active
-    dashboard.title = "Dashboard"
+    summary_ws = wb.active  # the first sheet: the file opens on the one-page summary
+    summary_ws.title = "Summary"
+    dashboard = wb.create_sheet("Dashboard")
     monthly_ws = wb.create_sheet("Monthly")
     flags_ws = wb.create_sheet("Flags")
     line_types_ws = wb.create_sheet("Line Types")
     clean_ws = wb.create_sheet("Clean Data")
     rejected_ws = wb.create_sheet("Rejected Rows")
     cancellations_ws = wb.create_sheet("Unmatched Cancellations")
+    definitions_ws = wb.create_sheet("Definitions")
     # the SQL view decides: cash out is None (not available) without expense data
     has_expenses = any(m.cash_out is not None for m in months)
     last_expense = 1
     if has_expenses:
-        last_expense = _write_expenses(wb.create_sheet("Expenses", 5), expenses)
+        last_expense = _write_expenses(wb.create_sheet("Expenses", 6), expenses)
     cancellations = match_cancellations(result.accepted)
     # the SQL view decides: margin fields are None (not available) without cost data
     cost_data = any(m.revenue_with_cost is not None for m in months)
@@ -783,8 +936,11 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     _write_line_types(line_types_ws, last_clean)
     _write_rejected(rejected_ws, result, expenses)
     _write_cancellations(cancellations_ws, cancellations)
-    _write_dashboard(dashboard, result, last_month, source_name, cancellations, cost_data,
-                     last_clean, period, expenses, has_expenses, opening_balance)
+    dash_rows = _write_dashboard(dashboard, result, last_month, source_name, cancellations,
+                                 cost_data, last_clean, period, expenses, has_expenses,
+                                 opening_balance)
+    _write_summary(summary_ws, dashboard, dash_rows, source_name, last_month, last_flag)
+    _write_definitions(definitions_ws, dash_rows)
     add_charts(dashboard, monthly_ws, months)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

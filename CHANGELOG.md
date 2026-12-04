@@ -5,6 +5,17 @@ All notable changes to this project are listed here.
 ## [Unreleased]
 
 ### Added
+- A one-page Summary sheet, first in the workbook and set to print on one
+  portrait page: headline KPIs and data quality as references to the
+  Dashboard cells, and how many months each flag rule calls unusual out of
+  the months it could test (UCI extract: 17 of 23, 9 of 12, 2 of 6; 19 of
+  25 months flagged by at least one rule). `reconcile` checks that each
+  Summary value equals the cell it copies (UCI extract: 23 of 23).
+- A Definitions sheet, last in the workbook, from the new `definitions.py`:
+  77 terms (every Dashboard KPI and Monthly column, the three flag rules and
+  their five results, the data-quality counts, every validation code and
+  line type) with where each is in the workbook, its definition, when it is
+  not available and its section of docs/HOW_IT_WORKS.md.
 - Two native Excel charts on the Dashboard, reading the Monthly sheet so
   they redraw with the formulas: a bar chart of net revenue by month (partial
   months lighter) and a line chart of month-over-month growth. The line reads
@@ -104,6 +115,8 @@ All notable changes to this project are listed here.
   and `--period-end`, which the expense date check needs.
 - The workbook has a Flags sheet after Monthly, so the Expenses sheet (when
   there is one) is now the sixth sheet; Monthly has a 33rd column, `flags`.
+- The workbook now opens on the Summary sheet; the Dashboard is the second
+  sheet and the Expenses sheet (when there is one) the seventh.
 
 ## [0.1.0] - 2026-12-04
 

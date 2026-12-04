@@ -24,8 +24,9 @@ def kpi_book(tmp_path):
 
 
 def test_sheets_in_order(kpi_book):
-    assert kpi_book.sheetnames == ["Dashboard", "Monthly", "Flags", "Line Types", "Clean Data",
-                                   "Rejected Rows", "Unmatched Cancellations"]
+    assert kpi_book.sheetnames == ["Summary", "Dashboard", "Monthly", "Flags", "Line Types",
+                                   "Clean Data", "Rejected Rows", "Unmatched Cancellations",
+                                   "Definitions"]
 
 
 def test_monthly_rows_are_formulas_over_clean_data(kpi_book):

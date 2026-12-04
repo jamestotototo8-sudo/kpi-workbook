@@ -235,12 +235,17 @@ def cmd_reconcile(args) -> int:
     print(f"KPI cells compared: {len(report.checks)}  matched: {report.matched}  "
           f"mismatched: {len(report.mismatches)}  (tolerance {TOLERANCE})")
     print(f"error cells (#REF!, #DIV/0!, #VALUE!, ...): {len(report.error_cells)}")
+    print(f"Summary cells equal to the cell they copy: "
+          f"{report.summary_checked - len(report.summary_mismatches)} of "
+          f"{report.summary_checked}")
     for check in report.mismatches[:args.max_messages]:
         print("  mismatch " + check.message())
     for sheet, cell, err in report.error_cells[:args.max_messages]:
         print(f"  error {sheet}!{cell}: {err}")
     for problem in report.problems:
         print("  layout " + problem)
+    for problem in report.summary_mismatches:
+        print("  summary " + problem)
     return EXIT_OK if report.ok else EXIT_NOT_RECONCILED
 
 
