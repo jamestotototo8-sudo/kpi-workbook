@@ -7,9 +7,10 @@ silently dropped: each one is listed with its row, column, reason and fix.
 Status: version 0.1.0, the foundation. Revenue (split into products, postage,
 discounts and adjustments, with fees and test lines kept out), orders, average
 order value and month-over-month growth work end to end, cancellations without a
-matching sale are listed, and their workbook
-formulas are checked against SQL after recalculation in LibreOffice. Margin, repeat customers, the cash
-view, charts and unusual-month flags are planned in `docs/ROADMAP.md`.
+matching sale are listed, gross margin is shown when unit cost is supplied, and
+the workbook formulas are checked against SQL after recalculation in
+LibreOffice. Repeat customers, the cash view, charts and unusual-month flags are
+planned in `docs/ROADMAP.md`.
 
 ## Problem
 
@@ -44,16 +45,23 @@ revenue number nobody can trace back to the lines it came from.
    compute gross sales, returns, product revenue, postage, discounts,
    adjustments, net revenue, orders, average order value and month-over-month
    growth for every calendar month, including empty months.
-6. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
+6. **Gross margin, never estimated.** Cost of goods (quantity x unit cost),
+   gross margin and margin % are computed on product lines that have a
+   `unit_cost`. Lines without one are left out (warning W202) and the cost
+   coverage, the share of gross sales that has a cost, is shown beside the
+   margin. A file with no unit cost at all shows
+   `not available: no cost data` instead of a number.
+7. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet (filtered by
    month and line type), and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
-7. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
+8. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
    other error cells on every sheet.
-8. **Undefined is not zero.** AOV with no orders, and growth after a month with
-   zero or negative revenue, are shown as `n/a`, never as 0.
+9. **Undefined is not zero.** AOV with no orders, growth after a month with
+   zero or negative revenue, and margin % in a month without costed revenue,
+   are shown as `n/a`, never as 0.
 
 Each rule and KPI is explained with a worked example in
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
@@ -88,7 +96,7 @@ flowchart LR
 | `line_types.py` | the product_id code table: product, postage, discount, adjustment, fee or test, and why |
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
-| `kpi_sql.py` | load lines into SQLite; monthly KPIs, totals and line-type totals as SQL views |
+| `kpi_sql.py` | load lines into SQLite; monthly KPIs, gross margin, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
@@ -126,6 +134,7 @@ online giftware retailer, 2009-12 to 2011-12; about 1 in 50 invoices, see
 | product cancellation lines checked | 339 |
 | matched to an earlier sale / partly / unmatched | 21 / 1 / 317 |
 | value without a matching sale (GBP) | -6,642.62 |
+| gross margin | not available: no cost data |
 
 What the line types changed, measured on the same extract before and after:
 net revenue went from 420,300.15 to 420,442.17 (+142.02: the -164.52 of bank
@@ -139,6 +148,15 @@ the shop's real totals; they show what the tool computes on real, messy rows.
 For the same reason most of its cancellations are unmatched: the extract keeps
 whole invoices chosen at random, so the invoice a cancellation undoes is
 usually not in it. The 317 unmatched lines measure the sampling, not the shop.
+
+The UCI file has no cost column, so `build` prints
+`gross margin: not available: no cost data` and the five margin cells of each
+month and of the Dashboard (130 cells) say the same. Margin working with costs
+is shown only on made-up test files: on `tests/fixtures/synthetic_partial_cost.csv`,
+where one product has no cost, `build` prints
+`gross margin: 16.00  margin %: 40.0%  cost of goods: 24.00  revenue with unit cost: 40.00  cost coverage: 55.6%`.
+No finding is drawn from that file; it is worked through by hand in
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
 ### Cancellations without a matching sale on the full UCI file
 
@@ -172,15 +190,19 @@ of each line type, with SQL:
 
 | input | KPI cells compared | matched (tolerance 0.005) | error cells |
 |---|---|---|---|
-| UCI extract, 25 months | 324 | 324 | 0 |
-| synthetic fixture, 6 months | 96 | 96 | 0 |
-| synthetic line-type fixture, 2 months | 48 | 48 | 0 |
+| UCI extract, 25 months | 454 | 454 | 0 |
+| synthetic fixture, 6 months | 131 | 131 | 0 |
+| synthetic line-type fixture, 2 months | 63 | 63 | 0 |
+| synthetic partly costed fixture, 3 months | 80 | 80 | 0 |
 
-A month has 12 KPI cells (gross sales, returns, product revenue, postage,
-discounts, adjustments, net revenue, orders, AOV, growth, fees, test lines),
-the Dashboard has 12 more and the Line Types sheet 6 x 2 (lines, amount), so
-25 x 12 + 12 + 12 = 324. Recalculation took 1.4 seconds. `n/a`
-cells count as matched only when SQL also has no value. CI runs the same
+A month has 17 KPI cells (gross sales, returns, product revenue, postage,
+discounts, adjustments, net revenue, orders, AOV, growth, fees, test lines,
+revenue with unit cost, cost of goods, gross margin, margin %, cost coverage),
+the Dashboard has 17 more and the Line Types sheet 6 x 2 (lines, amount), so
+25 x 17 + 17 + 12 = 454. Recalculation took 1.5 seconds. `n/a`
+cells count as matched only when SQL also has no value, and without cost data
+the margin cells must read `not available: no cost data`. The fixture rows
+come from `kpi-workbook reconcile tests/fixtures/<file>.csv`. CI runs the same
 command on Ubuntu with `libreoffice-calc`.
 
 Speed, from `python benchmarks/bench.py` (median of 5 runs, Python 3.12.14,
@@ -223,14 +245,19 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 ## Limitations
 
-- Only revenue, orders, AOV and month-over-month growth exist so far. Gross
-  margin, repeat-customer rate, the cash view, charts and flags are not built
+- Only revenue, orders, AOV, month-over-month growth and gross margin exist so
+  far. Repeat-customer rate, the cash view, charts and flags are not built
   yet, and no result is claimed for them.
+- Gross margin uses the unit cost as given on each line; the tool does not
+  know whether it is purchase price, average or standard cost. Margin is on
+  product lines only: postage income counts in net revenue but its cost is
+  not in the data. A return's cost is taken back at the cost on the return
+  line, as if the goods went back into stock.
 - `reconcile` needs LibreOffice (`apt install libreoffice-calc`, or the
   installer from libreoffice.org; set `KPI_WORKBOOK_SOFFICE` if it is not on the
   PATH). The formulas are recalculated by LibreOffice only. They use just
-  `SUM`, `SUMIFS` and `IF`, which Excel and Google Sheets also support, but no
-  automatic check runs in Excel or Google Sheets.
+  `SUM`, `SUMIFS`, `COUNTIF`, `IF` and `ISNUMBER`, which Excel and Google
+  Sheets also support, but no automatic check runs in Excel or Google Sheets.
 - Line types are set from a fixed table of product_id codes taken from the
   UCI file. Another shop's export with its own postage or fee codes is read as
   all products until its codes are added to `line_types.py`; and a real
