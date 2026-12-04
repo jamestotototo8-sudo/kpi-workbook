@@ -1,0 +1,27 @@
+{
+  "uci_online_retail_ii": {
+    "url": "https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip",
+    "file": "online_retail_ii.zip",
+    "bytes": 45622418,
+    "sha256": "572e36277c2390fbfde10664750731e0a86f55e33470d91919085f0408e67bfb",
+    "retrieved": "2026-12-04",
+    "sample": {
+      "lines_read": 1067371,
+      "lines_kept": 18969,
+      "modulus": 50
+    }
+  },
+  "census_mrts": {
+    "url": "https://www.census.gov/retail/mrts/www/mrtssales92-present.xlsx",
+    "file": "mrtssales92-present.xlsx",
+    "bytes": 444013,
+    "sha256": "50dc85091a4b0e815acb08956d24fbdd3ba6ea139dd2ad4c8980bdaaa98793ae",
+    "retrieved": "2026-12-04",
+    "extract": {
+      "rows": 5838,
+      "series": 14,
+      "first_month": "1992-01",
+      "last_month": "2026-09"
+    }
+  }
+}
