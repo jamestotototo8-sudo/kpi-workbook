@@ -29,7 +29,7 @@ own tests; numbers go into the README only after the code has produced them.
 7. **Expense template and simple cash view with running balance** (done: `expenses.py`, `monthly_cash` view, Monthly columns AB-AF, `--expenses`, `--opening-balance`)
    What: an optional Expenses sheet in the template (date, category, amount), an --opening-balance option, and SQL plus formulas for cash in, cash out and running balance by month; 'not available' with the reason when expenses or the opening balance are missing. Why: owners ask 'how much cash do we have', not only revenue. Done when: a synthetic, labelled fixture gives hand-checked balances and the validation rules cover expense rows.
 
-8. **Unusual-month flag rules with hand-checked series**
+8. **Unusual-month flag rules with hand-checked series** (done: `flags.py`, `python -m kpi_workbook.flags`)
    What: flags.py with three stated rules: fixed month-over-month threshold, year-over-year change threshold, and median/MAD outlier test on YoY change; partial months excluded; too little history returns 'not enough history'. Why: a fixed MoM rule calls every seasonal peak unusual. Done when: small hand-checked series, including a MAD of zero and short history, give the expected flags.
 
 9. **Flags sheet with the rule written beside each flagged month**

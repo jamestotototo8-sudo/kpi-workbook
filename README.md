@@ -12,8 +12,10 @@ repeat-customer rate is shown with the share of revenue that has no customer
 ID, year-over-year growth is shown with partial first and last months marked
 and kept out of growth, a cash view (cash in, cash out and a running balance)
 is shown when expenses and an opening balance are supplied, and the workbook
-formulas are checked against SQL after recalculation in LibreOffice. Charts
-and unusual-month flags are planned in `docs/ROADMAP.md`.
+formulas are checked against SQL after recalculation in LibreOffice. Three
+unusual-month flag rules (month over month, year over year, and a median/MAD
+test on the year-over-year change) run from `python -m kpi_workbook.flags`;
+writing them into the workbook, and charts, are planned in `docs/ROADMAP.md`.
 
 ## Problem
 
@@ -86,7 +88,15 @@ revenue number nobody can trace back to the lines it came from.
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
    other error cells on every sheet.
-12. **Undefined is not zero.** AOV with no orders, growth after a month with
+12. **Unusual months, by three stated rules.** `flags.py` marks a month
+   unusual when net revenue moves at least 25% against the month before
+   (rule 1), at least 25% against the same month a year earlier (rule 2), or
+   when its year-over-year change is more than 3.5 robust scores from the
+   median of the earlier year-over-year changes (rule 3, median/MAD, MAD never
+   below 0.01, at least 6 earlier changes). Partial months are not tested;
+   a month without the history a rule needs reads `not enough history`.
+   Rule 1 flags every seasonal peak; rules 2 and 3 compare like with like.
+13. **Undefined is not zero.** AOV with no orders, growth after a month with
    zero or negative revenue, margin % in a month without costed revenue, and
    the repeat rate in the first month or a month without customers, are shown
    as `n/a`, never as 0.
@@ -116,6 +126,7 @@ flowchart LR
     W --> X[[KPI workbook .xlsx]]
     X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL]
     Q --> RC
+    Q --> FL[flags.py<br/>MoM, YoY, median/MAD<br/>unusual-month rules]
     CLI[cli.py<br/>template / validate /<br/>build / reconcile] -.-> R
 ```
 
@@ -130,6 +141,7 @@ flowchart LR
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
 | `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, cash in, cash out and running balance, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
+| `flags.py` | the three unusual-month rules on the monthly net revenue series; `python -m kpi_workbook.flags FILE` prints them |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
 | `fetch.py` | download the public data and rebuild the committed extracts |
@@ -278,6 +290,24 @@ sales to the same customer recorded under another stock code, or were never sale
 in this file. The tool does not guess which: it lists them for a person to
 check. Each command took about 12 seconds.
 
+### Unusual-month flags on the UCI extract
+
+    python -m kpi_workbook.flags data/sample/online_retail_ii_sample.csv --mapping uci
+
+| rule | months tested | unusual | not enough history | partial, not tested |
+|---|---|---|---|---|
+| month over month, 25% | 23 | 17 | 1 | 1 |
+| year over year, 25% | 12 | 9 | 12 | 1 |
+| median/MAD on year-over-year change, score 3.5 | 6 | 2 (2011-06, 2011-10) | 18 | 1 |
+
+The extract keeps 1 invoice in 50, so its months swing much more than the
+shop's did (year-over-year changes from -71.0% to +344.0%); with that much
+noise a fixed 25% limit flags most months. These counts show the rules
+running on real rows; they do not show which rule is better. That test, on
+the long Census retail series, is the next item in `docs/ROADMAP.md`. Each
+rule is worked through by hand, including a MAD of zero and an 18-month
+file, in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
 ### Formulas versus SQL
 
 The same KPIs are calculated twice: by SQLite and by the workbook formulas.
@@ -362,6 +392,7 @@ Requires Python 3.10 or newer.
     pytest -q                                          # tests, offline (recalculation tests
                                                        # are skipped without LibreOffice)
     python benchmarks/bench.py                         # timing on the real extract
+    python -m kpi_workbook.flags my_sales.csv          # unusual-month flags, three rules
     python -m kpi_workbook.fetch                       # re-download the public data
 
 Open the workbook in Excel, LibreOffice or Google Sheets (File > Import). The
@@ -371,7 +402,12 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 - Only revenue, orders, AOV, month-over-month and year-over-year growth,
   gross margin, the repeat-customer rate and the cash view exist so far.
-  Charts and flags are not built yet, and no result is claimed for them.
+  Charts are not built yet, and no result is claimed for them.
+- The unusual-month flags are printed by `python -m kpi_workbook.flags` but
+  are not in the workbook yet. Their limits (25%, 25%, a score of 3.5, 6
+  earlier changes, MAD at least 0.01) are stated defaults, not tuned on any
+  data. A flag means "look at this month", not "this month is wrong"; moving
+  holidays such as Easter can make a normal month look unusual year over year.
 - The cash view is a simple cash picture, not accounting. Every sale counts
   as cash in the month of the order: invoices paid later, card settlement
   delays and VAT are not known. Fee lines on the sales sheet (bank charges)

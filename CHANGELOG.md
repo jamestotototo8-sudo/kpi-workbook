@@ -55,6 +55,14 @@ All notable changes to this project are listed here.
   Rejected Rows and make `validate` exit 3. Without expenses or an opening
   balance the cells say `not available` with the reason (as on the UCI
   data).
+- Unusual-month flags (`flags.py`, `python -m kpi_workbook.flags FILE`):
+  three stated rules on monthly net revenue: at least 25% against the month
+  before, at least 25% against the same month a year earlier, and a robust
+  score above 3.5 for the year-over-year change against the median and MAD
+  of earlier changes (MAD at least 0.01, 6 earlier changes needed). Partial
+  months are not tested; short files read `not enough history`. On the UCI
+  extract the rules flag 17 of 23, 9 of 12 and 2 of 6 testable months.
+  Not yet written into the workbook.
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
