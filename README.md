@@ -6,7 +6,8 @@ silently dropped: each one is listed with its row, column, reason and fix.
 
 Status: version 0.1.0, the foundation. Revenue (split into products, postage,
 discounts and adjustments, with fees and test lines kept out), orders, average
-order value and month-over-month growth work end to end, and their workbook
+order value and month-over-month growth work end to end, cancellations without a
+matching sale are listed, and their workbook
 formulas are checked against SQL after recalculation in LibreOffice. Margin, repeat customers, the cash
 view, charts and unusual-month flags are planned in `docs/ROADMAP.md`.
 
@@ -34,19 +35,24 @@ revenue number nobody can trace back to the lines it came from.
    discounts and adjustments count in net revenue but each has its own column;
    fees and test lines are shown but kept out of revenue, with the reason
    written on the Line Types sheet.
-4. **KPIs in SQL.** Accepted lines go into an in-memory SQLite database. Views
+4. **Cancellations without a matching sale.** Each product line with a
+   negative quantity is matched against earlier sales of the same product to
+   the same customer, unit by unit. Lines with no (or not enough) earlier sale
+   are counted, valued and listed on an Unmatched Cancellations sheet: in a
+   period extract they lower revenue with no sale in the period to offset.
+5. **KPIs in SQL.** Accepted lines go into an in-memory SQLite database. Views
    compute gross sales, returns, product revenue, postage, discounts,
    adjustments, net revenue, orders, average order value and month-over-month
    growth for every calendar month, including empty months.
-5. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
+6. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet (filtered by
    month and line type), and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
-6. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
+7. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
    other error cells on every sheet.
-7. **Undefined is not zero.** AOV with no orders, and growth after a month with
+8. **Undefined is not zero.** AOV with no orders, and growth after a month with
    zero or negative revenue, are shown as `n/a`, never as 0.
 
 Each rule and KPI is explained with a worked example in
@@ -62,9 +68,11 @@ flowchart LR
     T[template.py<br/>column definitions] --> R
     R --> V[validate.py<br/>row checks, error codes]
     LT[line_types.py<br/>product / postage / fee ...] --> V
+    C --> CA[cancellations.py<br/>match each cancellation<br/>to earlier sales]
+    CA --> W
     V --> C[clean.py<br/>accept / quarantine,<br/>row conservation]
     C --> Q[kpi_sql.py<br/>SQLite views]
-    C --> W[workbook.py<br/>Dashboard, Monthly, Line Types,<br/>Clean Data, Rejected Rows]
+    C --> W[workbook.py<br/>Dashboard, Monthly, Line Types,<br/>Clean Data, Rejected Rows,<br/>Unmatched Cancellations]
     Q --> W
     W --> X[[KPI workbook .xlsx]]
     X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL]
@@ -79,6 +87,7 @@ flowchart LR
 | `validate.py` | check one row; return the parsed line or issues with codes |
 | `line_types.py` | the product_id code table: product, postage, discount, adjustment, fee or test, and why |
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
+| `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
 | `kpi_sql.py` | load lines into SQLite; monthly KPIs, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
@@ -114,6 +123,9 @@ online giftware retailer, 2009-12 to 2011-12; about 1 in 50 invoices, see
 | test lines, 1 line, not in revenue (GBP) | 22.50 |
 | orders (with at least one sold product line) | 770 |
 | average order value, product sales only (GBP) | 550.74 |
+| product cancellation lines checked | 339 |
+| matched to an earlier sale / partly / unmatched | 21 / 1 / 317 |
+| value without a matching sale (GBP) | -6,642.62 |
 
 What the line types changed, measured on the same extract before and after:
 net revenue went from 420,300.15 to 420,442.17 (+142.02: the -164.52 of bank
@@ -124,6 +136,29 @@ revenue instead of inside it.
 
 Because the extract holds about 2% of invoices, these revenue figures are not
 the shop's real totals; they show what the tool computes on real, messy rows.
+For the same reason most of its cancellations are unmatched: the extract keeps
+whole invoices chosen at random, so the invoice a cancellation undoes is
+usually not in it. The 317 unmatched lines measure the sampling, not the shop.
+
+### Cancellations without a matching sale on the full UCI file
+
+Each year sheet of the full file (in `data/raw/`, not committed) is a real
+period extract. Produced by:
+
+    kpi-workbook validate data/raw/online_retail_II.xlsx --mapping uci --sheet "Year 2009-2010" --max-messages 0
+    kpi-workbook validate data/raw/online_retail_II.xlsx --mapping uci --sheet "Year 2010-2011" --max-messages 0
+
+| year sheet | cancellation lines checked | matched | partly matched | unmatched | no customer ID | value without a matching sale (GBP) | value not checked, no customer ID (GBP) |
+|---|---|---|---|---|---|---|---|
+| Year 2009-2010 | 9,560 | 7,867 | 82 | 1,424 | 187 | -26,446.32 | -2,611.37 |
+| Year 2010-2011 | 8,668 | 7,398 | 56 | 1,052 | 162 | -23,847.32 | -4,150.45 |
+
+So 16% of product cancellation lines in 2009-2010 (1,506 of 9,560, counting
+partly matched) and 13% in 2010-2011 (1,108 of 8,668) cannot be tied to a
+sale in the same sheet. They can undo sales from before the sheet starts, or
+sales to the same customer recorded under another stock code, or were never sales
+in this file. The tool does not guess which: it lists them for a person to
+check. Each command took about 12 seconds.
 
 ### Formulas versus SQL
 
@@ -153,13 +188,13 @@ macOS on Apple silicon; full output in `benchmarks/results.json`):
 
 | stage | median seconds |
 |---|---|
-| read CSV | 0.024 |
-| validate and clean | 0.170 |
-| SQL KPIs | 0.096 |
-| write workbook | 1.424 |
-| total | 1.775 |
+| read CSV | 0.023 |
+| validate and clean | 0.163 |
+| SQL KPIs | 0.088 |
+| write workbook (with the cancellation check) | 1.384 |
+| total | 1.664 |
 
-That is about 10,700 lines per second for the whole pipeline; writing the
+That is about 11,400 lines per second for the whole pipeline; writing the
 .xlsx takes most of the time.
 
 ## How to run
@@ -213,6 +248,12 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 - Duplicate detection treats lines identical in every column as copies. A real
   second identical sale on the same order at the same minute would be rejected.
 - Amounts are added as floating-point numbers and shown to 2 decimals.
+- Cancellation matching needs the same customer_id and the same product_id.
+  A cancellation without a customer ID cannot be checked and is listed as
+  "no customer". A sale and its cancellation keyed under different stock codes
+  would show as unmatched. Only product lines are checked; postage refunds
+  and adjustment credits are not. The unmatched figures are a check, not a
+  correction: net revenue is not changed by them.
 
 ## How this was built
 

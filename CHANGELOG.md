@@ -15,6 +15,12 @@ All notable changes to this project are listed here.
   Monthly and Dashboard show product revenue, postage, discounts and
   adjustments separately; a new Line Types sheet states each type's codes and
   why it is in or out of revenue.
+- Cancellations without a matching sale: each product line with a negative
+  quantity is matched, unit by unit, against earlier sales of the same product
+  to the same customer. A new Unmatched Cancellations sheet lists unmatched,
+  partly matched and no-customer lines; the Dashboard, `validate` and `build`
+  show the counts and the value without a matching sale (UCI extract: 317 of
+  339 unmatched, -6,642.62).
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
