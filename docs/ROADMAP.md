@@ -41,7 +41,7 @@ own tests; numbers go into the README only after the code has produced them.
 11. **Native Excel charts on the Dashboard** (done: `add_charts` in workbook.py, Monthly column AH, tests/test_charts.py)
    What: openpyxl bar chart of monthly net revenue and line chart of MoM growth, referencing the Monthly sheet so they update with the formulas. Why: the owner reads the trend at a glance. Done when: tests assert the chart types, series references and titles, and the file opens in LibreOffice without repair.
 
-12. **One-page Summary sheet and a Definitions sheet**
+12. **One-page Summary sheet and a Definitions sheet** (done: Summary and Definitions sheets, `definitions.py`, tests/test_summary_definitions.py)
    What: a printable Summary sheet (headline KPIs, data quality, flags) and a Definitions sheet with every KPI and rule in plain words, matching docs/HOW_IT_WORKS.md. Why: the owner needs one page; the analyst needs the definitions inside the file they send. Done when: tests check the cells reference the right formulas and every KPI on the Dashboard has a definition row.
 
 13. **Export cleaned data and rejected rows as CSV with formula escaping**

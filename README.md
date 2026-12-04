@@ -18,7 +18,10 @@ test on the year-over-year change) are written to a Flags sheet with the rule
 and the numbers beside each flagged month, and highlighted on Monthly;
 `kpi-workbook evaluate-rules` measures the three rules on 35 years of US
 Census retail sales. The Dashboard has two native Excel charts, net revenue
-by month and month-over-month growth, drawn from the Monthly sheet.
+by month and month-over-month growth, drawn from the Monthly sheet. The
+workbook opens on a one-page Summary for the owner (headline KPIs, data
+quality, unusual months) and ends with a Definitions sheet that states every
+KPI, rule and code in plain words.
 
 ## Problem
 
@@ -116,7 +119,19 @@ revenue number nobody can trace back to the lines it came from.
    Census Monthly Retail Trade series and reports, per rule, flags per 100
    months, the share of flags on calendar months it flags in most years (the
    season, not news), and whether March and April 2020 are caught.
-14. **Undefined is not zero.** AOV with no orders, growth after a month with
+14. **One page for the owner, definitions for the analyst.** The first
+   sheet, Summary, prints on one portrait page: the headline KPIs and data
+   quality as references to the Dashboard cells (`=Dashboard!B5` for net
+   revenue), and how many months each flag rule calls unusual, read from the
+   Flags sheet. The last sheet, Definitions, has one row for each of 77
+   terms: every Dashboard KPI and Monthly column, the three flag rules and
+   their results, the data-quality counts, every validation code and line
+   type, each with where it is in the workbook, its definition, when it is
+   not available and the section of docs/HOW_IT_WORKS.md with the worked
+   example. The rows come from `definitions.py`, which takes the rule
+   sentences, line-type reasons and code fixes from the modules that use
+   them. `reconcile` checks that each Summary value equals the cell it copies.
+15. **Undefined is not zero.** AOV with no orders, growth after a month with
    zero or negative revenue, margin % in a month without costed revenue, and
    the repeat rate in the first month or a month without customers, are shown
    as `n/a`, never as 0.
@@ -141,7 +156,8 @@ flowchart LR
     CA --> W
     V --> C[clean.py<br/>accept / quarantine,<br/>row conservation]
     C --> Q[kpi_sql.py<br/>SQLite views]
-    C --> W[workbook.py<br/>Dashboard, Monthly, Flags, Line Types,<br/>Clean Data, Expenses, Rejected Rows,<br/>Unmatched Cancellations]
+    C --> W[workbook.py<br/>Summary, Dashboard, Monthly, Flags,<br/>Line Types, Clean Data, Expenses,<br/>Rejected Rows, Unmatched Cancellations,<br/>Definitions]
+    D[definitions.py<br/>every KPI and rule<br/>in plain words] --> W
     Q --> W
     W --> X[[KPI workbook .xlsx]]
     X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL]
@@ -163,10 +179,11 @@ flowchart LR
 | `expenses.py` | find the expense rows (Expenses sheet or `--expenses`); accept or reject each; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
 | `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, cash in, cash out and running balance, totals and line-type totals as SQL views |
-| `workbook.py` | write the .xlsx with formulas; write input text safely as text |
+| `workbook.py` | write the .xlsx with formulas, the printable Summary and the Definitions sheet; write input text safely as text |
+| `definitions.py` | each KPI, rule, code and line type in plain words, with its HOW_IT_WORKS section |
 | `flags.py` | the three unusual-month rules on the monthly net revenue series, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |
 | `rule_eval.py` | run the three flag rules on the Census series; flags per 100 months, seasonal share, 2020 shock caught |
-| `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
+| `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; check the Summary copies; find error cells |
 | `cli.py` | the `kpi-workbook` command |
 | `fetch.py` | download the public data and rebuild the committed extracts |
 
@@ -406,7 +423,11 @@ UCI extract (25 x 31 + 29 + 12), 134 on the made-up cash files, and 227, 103,
 134, 165 and 506 on the five fixtures above. Re-run with LibreOffice
 26.8.3 after the charts were added, every one of those cells matched with 0
 error cells (UCI extract 816 of 816, recalculated in 1.9 seconds; the cash
-example 134 of 134). Without expense data the cash cells after cash in
+example 134 of 134). After the Summary sheet was added, `reconcile` also
+compares each Summary value with the Dashboard or Flags cell it copies:
+23 of 23 equal on the UCI extract (816 of 816 KPI cells still matched,
+recalculated in 2.0 seconds) and 24 of 24 on the cash example, where the
+Summary also shows the expense rows rejected. Without expense data the cash cells after cash in
 must give the reason, as the margin cells do. The chart column (Monthly AH)
 is not counted as a KPI cell: `reconcile` checks it separately, and `#N/A`
 there is accepted only in a month whose growth SQL leaves undefined.
@@ -465,6 +486,11 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 - Only revenue, orders, AOV, month-over-month and year-over-year growth,
   gross margin, the repeat-customer rate and the cash view exist so far.
+- The Summary is set to fit one portrait page; converted to PDF by
+  LibreOffice it is one page on the UCI extract. Excel and Google Sheets
+  choose their own fonts and paper size, so the page may print slightly
+  differently there. Its notes are fixed text: they say how to read a value,
+  not what this month's value means.
 - The two charts are checked by tests on their type, title and cell ranges,
   and by opening and re-saving the file in LibreOffice. Nobody has looked at
   them in Excel or Google Sheets for this release. Their look is fixed when
