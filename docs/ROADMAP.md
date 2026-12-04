@@ -11,7 +11,7 @@ own tests; numbers go into the README only after the code has produced them.
 1. **Reconcile recalculated workbook formulas with the SQL results** (done: `kpi-workbook reconcile`)
    What: add reconcile.py and a `kpi-workbook reconcile` command that recalculates the built .xlsx with LibreOffice headless, reads every KPI cell (Monthly and Dashboard) and compares it with kpi_sql within a stated tolerance (0.005). Install libreoffice-calc in CI. Why: the design promises every KPI computed twice; today the formulas are only checked by their text. Done when: tests recalculate the synthetic fixture and the UCI extract, assert zero mismatches and no #REF!/#DIV/0!/#VALUE! cells, and the README reports the measured match count.
 
-2. **Classify non-product lines in the UCI data (postage, fees, discounts, manual adjustments)**
+2. **Classify non-product lines in the UCI data (postage, fees, discounts, manual adjustments)** (done: `line_types.py`, Line Types sheet)
    What: a line-type rule (product, postage, fee, discount, adjustment, test) based on product_id with a documented mapping for UCI codes POST, DOT, M, BANK CHARGES, D, AMAZONFEE, CRUK, ADJUST, TEST001, S. Product revenue and postage are reported separately; fees and tests are excluded from revenue with a stated reason. Why: today postage counts as product revenue and bank charges reduce it. Done when: hand-checked fixture lines of each type land in the right column in SQL and in the workbook, and the Results table is re-measured.
 
 3. **Report cancellations without a matching sale**
