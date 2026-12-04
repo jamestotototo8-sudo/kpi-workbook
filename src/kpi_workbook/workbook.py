@@ -7,8 +7,15 @@ Sheets:
                 including the days of the month the data period covers and
                 whether the month is full or partial (from the period dates on
                 the Dashboard). Growth is n/a when either month is partial.
-                The last five columns are the cash view: cash in, cash out,
-                net cash flow, opening and closing balance.
+                Then the cash view: cash in, cash out, net cash flow, opening
+                and closing balance. The last column, flags, counts the rules
+                that call the month unusual (a formula over the Flags sheet);
+                conditional formatting highlights the month, its net revenue
+                and that count when it is above 0.
+- Flags         each unusual month under each of the three rules in flags.py,
+                with the month it was compared with, the numbers that
+                triggered it and the rule written out in full; below it, how
+                many months each rule called unusual, normal, and so on
 - Line Types    each line type, whether it counts in revenue and why, its
                 product_id codes, and its lines and amount (formulas)
 - Clean Data    the accepted lines with their line type; amount is a formula
@@ -37,6 +44,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.cell.cell import Cell
+from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -44,6 +52,9 @@ from .cancellations import (MATCHED, NO_CUSTOMER, PARTLY, UNMATCHED, Cancellatio
                             match_cancellations)
 from .clean import CleanResult, record_as_text
 from .expenses import ExpenseResult
+from .flags import (MAD_SCORE_LIMIT, MOM_LIMIT, RULES, YOY_LIMIT, Flag, Point,
+                    all_flags, rule_text, series_from_months, status_counts,
+                    unusual_months)
 from .kpi_sql import MonthKpi, Period, data_period
 from .line_types import LINE_TYPES, PRODUCT
 
@@ -62,6 +73,12 @@ QUALITY_ROW = 38
 PERIOD_START, PERIOD_END = "Dashboard!$B$29", "Dashboard!$B$30"
 OPENING_BALANCE = "Dashboard!$B$31"
 PARTIAL_FILL = PatternFill("solid", fgColor="FCE4D6")
+FLAG_FILL = PatternFill("solid", fgColor="FFEB9C", bgColor="FFEB9C")
+FLAG_FONT = Font(bold=True, color="9C5700")
+FLAG_COLUMN = "AG"  # Monthly: number of rules that call the month unusual
+# Monthly columns highlighted when a month is flagged: month, net revenue, flags
+FLAG_HIGHLIGHT_COLUMNS = ("A", "H", FLAG_COLUMN)
+NO_FLAGS = "No month is unusual under any of the three rules."
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
                  "product_id", "description", "line_type", "quantity", "unit_price",
@@ -77,7 +94,12 @@ MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postag
                    "repeat_customers", "repeat_rate", "revenue_no_customer",
                    "no_customer_share", "yoy_growth", "days_in_month", "days_covered",
                    "month_status", "cash_in", "cash_out", "net_cash_flow",
-                   "opening_balance", "closing_balance"]
+                   "opening_balance", "closing_balance", "flags"]
+FLAG_HEADERS = ["month", "rule", "net_revenue", "compared_with", "compared_value", "change",
+                "median", "mad", "score", "limit", "numbers", "rule_text"]
+FLAG_COUNT_HEADERS = ["rule", "unusual", "normal", "not enough history", "not comparable",
+                      "partial month", "rule_text"]
+LIMITS = {"mom": MOM_LIMIT, "yoy": YOY_LIMIT, "mad": MAD_SCORE_LIMIT}
 EXPENSE_HEADERS = ["source_row", "date", "month", "category", "description", "amount"]
 EXPENSE_RANGE_MONTH, EXPENSE_RANGE_AMOUNT = "C", "F"
 CASH_FIELDS = ("cash_out", "net_cash_flow", "opening_balance", "closing_balance",
@@ -271,7 +293,7 @@ def _write_cash(ws, r: int, last_expense_row: int, has_expenses: bool,
 
 def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: bool,
                    last_expense_row: int = 1, has_expenses: bool = False,
-                   has_opening: bool = False) -> int:
+                   has_opening: bool = False, last_flag_row: int = 2) -> int:
     """Columns: A month, B gross sales, C returns, D product revenue, E postage,
     F discounts, G adjustments, H net revenue, I orders, J AOV, K growth,
     L fees (excluded), M test lines (excluded), N revenue with cost,
@@ -279,7 +301,8 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
     T repeat customers, U repeat rate, V net revenue without customer ID,
     W its share of net revenue, X year-over-year growth, Y days in month,
     Z days the data period covers, AA 'full' or 'partial', AB cash in,
-    AC cash out, AD net cash flow, AE opening balance, AF closing balance.
+    AC cash out, AD net cash flow, AE opening balance, AF closing balance,
+    AG flags (how many rules list the month on the Flags sheet).
 
     Without cost data N to R hold the text 'not available: no cost data'."""
     _header(ws, MONTHLY_HEADERS)
@@ -341,6 +364,7 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
                        f"-MAX({_month_start(r)},{PERIOD_START})+1")
         ws.cell(r, 27, f'=IF(Z{r}<Y{r},"partial","full")')
         _write_cash(ws, r, last_expense_row, has_expenses, has_opening)
+        ws[f"{FLAG_COLUMN}{r}"] = f"=COUNTIF(Flags!$A$2:$A${max(last_flag_row, 2)},A{r})"
         if m.partial:
             for c in (1, 27):
                 ws.cell(r, c).fill = PARTIAL_FILL
@@ -349,10 +373,62 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         for c in (11, 17, 18, 21, 23, 24):
             ws.cell(r, c).number_format = PERCENT
     widths = (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14, 17, 14, 13, 11, 13, 11, 17,
-              12, 20, 18, 11, 13, 13, 13, 12, 12, 14, 16, 16)
+              12, 20, 18, 11, 13, 13, 13, 12, 12, 14, 16, 16, 8)
     for i, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = width
+    if months:
+        n = len(months) + 1
+        ws.conditional_formatting.add(
+            " ".join(f"{c}2:{c}{n}" for c in FLAG_HIGHLIGHT_COLUMNS),
+            FormulaRule(formula=[f"${FLAG_COLUMN}2>0"], fill=FLAG_FILL, font=FLAG_FONT))
     return len(months) + 1
+
+
+def _write_flags(ws, series: list[Point], results: dict[str, list[Flag]]) -> int:
+    """One row per unusual (month, rule) from row 2: A month, B rule, C net
+    revenue, D the month compared with, E its net revenue, F the change (MoM or
+    YoY), G-I median, MAD and robust score (mad rule only), J the rule's limit,
+    K the numbers in words, L the rule. Then a count of each result per rule.
+    Returns the last row of the flag list (1 if there is none)."""
+    _header(ws, FLAG_HEADERS)
+    flagged = unusual_months(series, results)
+    r = 1
+    for fm in flagged:
+        r += 1
+        f = fm.flag
+        put_text(ws.cell(r, 1), f.month)
+        put_text(ws.cell(r, 2), f.rule)
+        ws.cell(r, 3, fm.value).number_format = MONEY
+        put_text(ws.cell(r, 4), fm.base_month)
+        ws.cell(r, 5, fm.base_value).number_format = MONEY
+        ws.cell(r, 6, f.change).number_format = PERCENT
+        if f.rule == "mad":
+            ws.cell(r, 7, f.median).number_format = PERCENT
+            ws.cell(r, 8, f.mad).number_format = "0.0000"
+            ws.cell(r, 9, f.score).number_format = "0.00"
+        ws.cell(r, 10, LIMITS[f.rule]).number_format = "0.0" if f.rule == "mad" else "0%"
+        put_text(ws.cell(r, 11), f.reason)
+        put_text(ws.cell(r, 12), rule_text(f.rule))
+    last = r
+    if not flagged:
+        put_text(ws.cell(2, 1), NO_FLAGS)
+        r = 2
+    r += 2
+    for c, name in enumerate(FLAG_COUNT_HEADERS, 1):
+        ws.cell(r, c, name).font = Font(bold=True)
+    for rule in RULES:
+        r += 1
+        put_text(ws.cell(r, 1), rule)
+        for c, n in enumerate(status_counts(results[rule]).values(), 2):
+            ws.cell(r, c, n)
+        put_text(ws.cell(r, 7), rule_text(rule))
+    r += 2
+    ws.cell(r, 1, "Net revenue is the SQL monthly figure that Monthly column H is "
+                  "reconciled with. A partial month is never tested. A flag means "
+                  "'look at this month', not 'this month is wrong'.")
+    for i, width in enumerate((10, 8, 13, 14, 15, 10, 10, 9, 9, 8, 62, 100), 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+    return last
 
 
 def _write_line_types(ws, last_clean_row: int) -> None:
@@ -600,6 +676,7 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     dashboard = wb.active
     dashboard.title = "Dashboard"
     monthly_ws = wb.create_sheet("Monthly")
+    flags_ws = wb.create_sheet("Flags")
     line_types_ws = wb.create_sheet("Line Types")
     clean_ws = wb.create_sheet("Clean Data")
     rejected_ws = wb.create_sheet("Rejected Rows")
@@ -608,15 +685,17 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     has_expenses = any(m.cash_out is not None for m in months)
     last_expense = 1
     if has_expenses:
-        last_expense = _write_expenses(wb.create_sheet("Expenses", 4), expenses)
+        last_expense = _write_expenses(wb.create_sheet("Expenses", 5), expenses)
     cancellations = match_cancellations(result.accepted)
     # the SQL view decides: margin fields are None (not available) without cost data
     cost_data = any(m.revenue_with_cost is not None for m in months)
     if period is None:
         period = data_period(result.accepted)
     last_clean = _write_clean_data(clean_ws, result, cost_data)
+    series = series_from_months(months)
+    last_flag = _write_flags(flags_ws, series, all_flags(series))
     last_month = _write_monthly(monthly_ws, months, last_clean, cost_data, last_expense,
-                                has_expenses, opening_balance is not None)
+                                has_expenses, opening_balance is not None, last_flag)
     _write_line_types(line_types_ws, last_clean)
     _write_rejected(rejected_ws, result, expenses)
     _write_cancellations(cancellations_ws, cancellations)

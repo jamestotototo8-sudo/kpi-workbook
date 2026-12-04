@@ -178,7 +178,7 @@ def built(tmp_path, opening=500.0, with_expenses=True):
 
 def test_cash_columns_are_formulas_over_the_expenses_sheet(tmp_path):
     book, _, _, _, _ = built(tmp_path)
-    assert book.sheetnames == ["Dashboard", "Monthly", "Line Types", "Clean Data",
+    assert book.sheetnames == ["Dashboard", "Monthly", "Flags", "Line Types", "Clean Data",
                                "Expenses", "Rejected Rows", "Unmatched Cancellations"]
     exp_ws = book["Expenses"]
     assert [c.value for c in exp_ws[1]] == ["source_row", "date", "month", "category",

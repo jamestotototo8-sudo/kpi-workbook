@@ -183,6 +183,40 @@ def all_flags(series: list[Point]) -> dict[str, list[Flag]]:
     return {"mom": mom_flags(series), "yoy": yoy_flags(series), "mad": mad_flags(series)}
 
 
+@dataclass(frozen=True)
+class FlaggedMonth:
+    """One unusual result with the numbers that triggered it, for the Flags sheet."""
+    flag: Flag
+    value: float        # the month's net revenue
+    base_month: str     # the month it was compared with
+    base_value: float   # that month's net revenue
+
+
+# how many months back each rule compares (mad tests the year-over-year change)
+LAGS = {"mom": 1, "yoy": 12, "mad": 12}
+
+
+def unusual_months(series: list[Point], results: dict[str, list[Flag]]) -> list[FlaggedMonth]:
+    """Every unusual (month, rule) pair, in month order and then in RULES order,
+    with the month it was compared with."""
+    out = []
+    for i, pt in enumerate(series):
+        for rule in RULES:
+            if rule not in results:
+                continue
+            f = results[rule][i]
+            if f.unusual:
+                base = series[i - LAGS[rule]]
+                out.append(FlaggedMonth(f, pt.value, base.month, base.value))
+    return out
+
+
+def status_counts(results: list[Flag]) -> dict[str, int]:
+    """How many months got each of the five results under one rule."""
+    return {s: sum(1 for f in results if f.status == s)
+            for s in (UNUSUAL, NORMAL, NOT_ENOUGH_HISTORY, NOT_COMPARABLE, PARTIAL)}
+
+
 def series_from_months(months) -> list[Point]:
     """Net revenue series from kpi_sql.monthly(), with each month's partial mark."""
     return [Point(m.month, m.net_revenue, m.partial) for m in months]
@@ -221,8 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         cells = [_cell(flags[r][i]) for r in RULES]
         print(f"{pt.month:<8} {pt.value:>14,.2f}  " + " ".join(f"{c:<20}" for c in cells))
     for rule in RULES:
-        counts = {s: sum(1 for f in flags[rule] if f.status == s)
-                  for s in (UNUSUAL, NORMAL, NOT_ENOUGH_HISTORY, NOT_COMPARABLE, PARTIAL)}
+        counts = status_counts(flags[rule])
         unusual = [f.month for f in flags[rule] if f.unusual]
         print(f"{rule}: " + "  ".join(f"{s} {n}" for s, n in counts.items())
               + (f"  unusual months: {', '.join(unusual)}" if unusual else ""))
