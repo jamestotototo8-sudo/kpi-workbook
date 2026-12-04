@@ -626,9 +626,97 @@ a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
-## 12. What the tool does not do yet
+## 12. Unusual months: three flag rules
 
-Charts, unusual-month flags
-and the test of the flag rules on Census data are planned in
-`docs/ROADMAP.md`. They are not in this version, and no result for them is
-claimed.
+**Why it matters.** An owner wants to know which months need a closer look.
+The obvious rule, "flag any month more than 25% up or down on the month
+before", fires every November and every January in a seasonal business:
+those swings happen every year and are not news. The tool therefore has three
+rules, each stated in one sentence, so their results can be compared (the
+comparison on 34 years of US Census retail data is the next step in
+`docs/ROADMAP.md`). They are in `flags.py` and look at monthly net revenue.
+
+| rule | a month is unusual when | needs |
+|---|---|---|
+| month over month | net revenue is at least 25% above or below the month before | 1 earlier month |
+| year over year | net revenue is at least 25% above or below the same month a year earlier | 12 earlier months |
+| median / MAD | its year-over-year change is far from the usual year-over-year change (robust score above 3.5 or below -3.5) | 12 months, then 6 earlier year-over-year changes |
+
+Every rule gives one of five answers for each month: `unusual`, `normal`,
+`not enough history` (the earlier months it needs are not in the file),
+`not comparable` (the month it compares with is partial, or had zero or
+negative revenue, so a % change means nothing) or `partial month` (the month
+itself is partial, see section 8, and is not tested).
+
+**Median / MAD in plain words.** Take every earlier year-over-year change.
+The median is the middle one. The MAD (median absolute deviation) is the
+middle distance of those changes from the median: how far a typical month
+strays. The robust score of this month = 0.6745 x (its change - median) /
+MAD. The factor 0.6745 makes the score read like a "number of standard
+deviations" on well-behaved data; 3.5 is the usual cut-off for this test
+(Iglewicz and Hoaglin). Unlike a mean and a standard deviation, the median
+and MAD are not pulled about by the one extreme month the test is trying to
+find. Only earlier months are used, so a month's flag does not change when
+later months arrive.
+
+**Worked example: a seasonal peak** (made up, in the tests). 2022: 100 every
+month, December 200. 2023: 10% more in every month, 110 and December 220.
+
+| month | month over month | rule 1 | year over year | rule 2 |
+|---|---|---|---|---|
+| 2022-12 | 200 / 100 - 1 = +100% | unusual | no 2021 | not enough history |
+| 2023-01 | 110 / 200 - 1 = -45% | unusual | 110 / 100 - 1 = +10% | normal |
+| 2023-12 | 220 / 110 - 1 = +100% | unusual | 220 / 200 - 1 = +10% | normal |
+
+The month-over-month rule flags the December peak and the January that
+follows it, every year. The year-over-year rule sees the same +10% in every
+month of 2023 and flags nothing, which is the right answer: the shop grew
+10% and kept its usual pattern.
+
+**Worked example: median / MAD** (made up, in the tests). 2022: 100 every
+month. 2023, January to June: 104, 108, 106, 110, 102, 108, so the
+year-over-year changes are +4, +8, +6, +10, +2 and +8%. July: 120 (+20%).
+
+- January to June have fewer than 6 earlier changes: `not enough history`.
+- July: the six earlier changes in order are 2, 4, 6, 8, 8, 10%. Median =
+  (6 + 8) / 2 = 7%. Distances from 7: 5, 3, 1, 1, 1, 3; in order 1, 1, 1, 3,
+  3, 5, so MAD = (1 + 3) / 2 = 2 points. Score = 0.6745 x (20 - 7) / 2 =
+  4.38, above 3.5: **unusual**. The fixed year-over-year rule says normal,
+  because +20% is under 25%. For this steady shop, +20% is far out of line.
+- August at 107 (+7%): the history now also holds +20%, the median is 8%,
+  MAD 2 points, score 0.6745 x (7 - 8) / 2 = -0.34: normal.
+
+**A MAD of zero.** If every earlier change is exactly +10%, all distances are
+0 and MAD = 0. Dividing by 0 would make any difference, even +11%, an
+infinite score. So the tool never divides by less than 0.01 (1 percentage
+point). With the history all +10%: +11% scores 0.6745 x 1 / 1 = 0.67
+(normal), +16% scores 0.6745 x 6 / 1 = 4.05 (unusual).
+
+**Too little history.** On an 18-month file only 6 months have a
+year-over-year change, and the last of them has 5 earlier ones, so the
+median / MAD rule answers `not enough history` for every month. The
+year-over-year rule still works from month 13, and the month-over-month rule
+from month 2.
+
+**On the UCI extract** (`python -m kpi_workbook.flags
+data/sample/online_retail_ii_sample.csv --mapping uci`), 25 months:
+month over month flags 17 of the 23 months it can test, year over year 9 of
+12, and median / MAD 2 of 6 (June 2011, change +344.0% against a median of
+-40.8%, score +10.02; October 2011, +256.3% against -23.9%, score +5.11).
+December 2011 is partial and is not tested by any rule. The extract keeps 1
+invoice in 50, so its months swing far more than the shop did; these counts
+show the rules running on real rows, not which rule is best. That is the job
+of the Census comparison.
+
+**What the rules do not know.** A flag says "look at this month", not "this
+month is wrong". The limits (25%, 25%, 3.5, 6 months, 0.01) are stated
+defaults, not tuned to any shop. Year-over-year rules compare the same
+calendar month, so Easter moving between March and April, or a month with
+one more weekend, can still look unusual.
+
+## 13. What the tool does not do yet
+
+Charts, the Flags sheet in the workbook and the test of the flag rules on
+Census data are planned in `docs/ROADMAP.md`. They are not in this version,
+and no result for them is claimed. The flag rules run from
+`python -m kpi_workbook.flags` but are not yet written into the workbook.
