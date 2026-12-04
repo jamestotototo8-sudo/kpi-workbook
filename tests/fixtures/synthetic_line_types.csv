@@ -1,0 +1,19 @@
+order_id,order_date,customer_id,product_id,description,quantity,unit_price,unit_cost,country
+O1,2024-01-05 10:00,A,P1,made-up product 1,2,10.00,6.00,UK
+O1,2024-01-05 10:00,A,POST,POSTAGE,1,18.00,,UK
+O2,2024-01-12 11:00,B,P2,made-up product 2,3,5.00,3.00,UK
+O2,2024-01-12 11:00,B,DOT,DOTCOM POSTAGE,1,4.50,,UK
+O2,2024-01-12 11:00,B,D,Discount,-1,2.00,,UK
+O3,2024-01-20 09:00,C,BANK CHARGES,Bank Charges,1,15.00,,UK
+C1,2024-01-25 16:00,A,P1,made-up product 1,-1,10.00,6.00,UK
+C1,2024-01-25 16:00,A,POST,POSTAGE,-1,18.00,,UK
+O4,2024-01-28 12:00,,TEST001,This is a test product.,5,4.50,,UK
+O5,2024-02-03 10:00,A,P3,made-up product 3,4,2.50,1.00,UK
+O5,2024-02-03 10:00,A,M,Manual,1,30.00,,UK
+C2,2024-02-10 11:00,B,ADJUST,Adjustment by staff,-1,6.00,,UK
+C3,2024-02-11 12:00,C,AMAZONFEE,AMAZON FEE,-1,40.00,,UK
+C4,2024-02-12 13:00,,CRUK,CRUK Commission,-1,12.00,,UK
+C5,2024-02-14 14:00,D,S,SAMPLES,-1,8.00,,UK
+O6,2024-02-20 15:00,D, post ,POSTAGE,1,5.00,,UK
+O7,2024-02-25 16:00,E,C2,CARRIAGE,1,50.00,,UK
+O7,2024-02-25 16:00,E,P1,made-up product 1,1,10.00,6.00,UK
