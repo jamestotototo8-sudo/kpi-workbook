@@ -44,7 +44,7 @@ own tests; numbers go into the README only after the code has produced them.
 12. **One-page Summary sheet and a Definitions sheet** (done: Summary and Definitions sheets, `definitions.py`, tests/test_summary_definitions.py)
    What: a printable Summary sheet (headline KPIs, data quality, flags) and a Definitions sheet with every KPI and rule in plain words, matching docs/HOW_IT_WORKS.md. Why: the owner needs one page; the analyst needs the definitions inside the file they send. Done when: tests check the cells reference the right formulas and every KPI on the Dashboard has a definition row.
 
-13. **Export cleaned data and rejected rows as CSV with formula escaping**
+13. **Export cleaned data and rejected rows as CSV with formula escaping** (done: `export.py`, `build --export-csv DIR`, tests/test_export.py)
    What: `build --export-csv DIR` writes clean_data.csv, rejected_rows.csv and summary.csv; text cells starting with = + - @ are prefixed with an apostrophe in CSV. Why: some users load results into other tools; CSV injection must not be possible. Done when: round-trip tests show identical values and escaped dangerous strings.
 
 14. **Stricter validation: future dates, Excel serial dates and decimal commas**

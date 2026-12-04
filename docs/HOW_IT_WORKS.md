@@ -626,6 +626,41 @@ a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
+**The CSV export.** `build --export-csv DIR` also writes three CSV files:
+`clean_data.csv` (the accepted lines), `rejected_rows.csv` (the same rows as
+the Rejected Rows sheet) and `summary.csv` (rows read, accepted and rejected,
+the data period and every KPI total, one per line as section, metric,
+value). A CSV file is plain text: it cannot say "this cell is text". So
+when someone opens it in a spreadsheet, a description such as
+`=HYPERLINK("http://x","click")` becomes a live link, and `-2+3` becomes the
+number 1. This is called CSV (or formula) injection: a sales file typed by
+anyone could plant a formula that runs on the analyst's computer.
+
+The rule: a text field that starts with `=`, `+`, `-`, `@`, a tab or a
+carriage return gets an apostrophe in front. Worked example, one line per
+field:
+
+| text in the sales file | written in the CSV | why |
+|---|---|---|
+| `=1+1` | `'=1+1` | starts with = |
+| `-2+3` | `'-2+3` | starts with - |
+| `+44 20 7946 0000` (a phone number) | `'+44 20 7946 0000` | starts with + |
+| `'quoted` | `''quoted` | starts with an apostrophe, so reading back can always drop exactly one |
+| `A=B` | `A=B` | only the first character matters |
+| quantity `-1` (a return) | `-1` | a number, not text: never escaped |
+
+To read the file back as data, drop one leading apostrophe from every field
+(`read_export` in `export.py` does this). The tests check that this gives the
+original values back exactly: clean_data.csv run through the tool's own
+checks gives the same accepted lines. On the real UCI extract no text field
+needed escaping; on the made-up cash files one did, an expense refund typed
+as `-5.00`, which is written `'-5.00` in rejected_rows.csv.
+
+In summary.csv a KPI that cannot be measured holds its reason, for example
+`gross_margin,not available: no cost data`, never 0. Numbers are written in
+full (`0.15213675213675212` for a 15.2% repeat rate), so a program reading the
+file gets the exact SQL value and can round it itself.
+
 ## 12. Unusual months: three flag rules
 
 **Why it matters.** An owner wants to know which months need a closer look.
@@ -921,7 +956,6 @@ column has a definition row and that every section number exists here.
 
 ## 16. What the tool does not do yet
 
-The items in `docs/ROADMAP.md` after the Summary and Definitions sheets (CSV
-export, stricter validation, the illustration file, the full-file results,
-screenshots, the release) are not in this version, and no result for them is
-claimed.
+The items in `docs/ROADMAP.md` after the CSV export (stricter validation,
+the illustration file, the full-file results, screenshots, the release) are
+not in this version, and no result for them is claimed.

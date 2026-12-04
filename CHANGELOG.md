@@ -5,6 +5,13 @@ All notable changes to this project are listed here.
 ## [Unreleased]
 
 ### Added
+- `build --export-csv DIR` writes clean_data.csv (accepted lines),
+  rejected_rows.csv (as the Rejected Rows sheet) and summary.csv (data
+  quality, period and every SQL total, with the reason where a KPI is not
+  available). Text fields starting with `=`, `+`, `-`, `@`, a tab or a
+  carriage return get a leading apostrophe so a spreadsheet does not run
+  them as formulas; numbers are never escaped. UCI extract: 18,323, 646 and
+  37 rows, 0 fields needing escape.
 - A one-page Summary sheet, first in the workbook and set to print on one
   portrait page: headline KPIs and data quality as references to the
   Dashboard cells, and how many months each flag rule calls unusual out of
