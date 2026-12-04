@@ -1,4 +1,4 @@
-"""Command line: kpi-workbook template | validate | build | reconcile."""
+"""Command line: kpi-workbook template | validate | build | reconcile | evaluate-rules."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from . import __version__, kpi_sql
+from . import __version__, kpi_sql, rule_eval
 from .cancellations import match_cancellations
 from .clean import CleanResult, clean
 from .expenses import ExpenseResult, clean_expenses, expense_source, read_expenses
@@ -284,6 +284,12 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--workbook", help="workbook made by `build` from the same input "
                                               "(default: build one in a temporary folder)")
         p.set_defaults(func=func)
+
+    p = sub.add_parser("evaluate-rules",
+                       help="run the unusual-month rules on the Census retail series and "
+                            "report flags per 100 months, seasonal flags and the 2020 shock")
+    rule_eval.add_arguments(p)
+    p.set_defaults(func=rule_eval.run)
     return parser
 
 
