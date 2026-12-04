@@ -1,0 +1,203 @@
+"""Row-level checks with an error code, a plain reason and a suggested fix.
+
+Every problem is reported with the sheet, the spreadsheet row number (the
+header is row 1) and the column, so the person who owns the file can find and
+correct it. Codes starting with E stop a row from being used; codes starting
+with W are warnings and the row is still used.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+
+from .reader import RawSheet
+from .template import REQUIRED_SALES_COLUMNS
+
+# code -> (short title, fix shown to the user)
+CODES: dict[str, tuple[str, str]] = {
+    "E001": ("required column missing",
+             "Add the column to the header row, or pick the right --mapping."),
+    "E101": ("required value is blank", "Fill in the value or delete the line."),
+    "E102": ("date not readable",
+             "Write the date as YYYY-MM-DD (optionally with HH:MM)."),
+    "E103": ("quantity is not a whole number", "Use a whole number of units, e.g. 3 or -1."),
+    "E104": ("not a number", "Use digits with a dot for decimals and no currency sign."),
+    "E105": ("quantity is zero",
+             "A line with 0 units sells nothing: delete it or correct the quantity."),
+    "E106": ("unit price is zero",
+             "Zero-price lines are not sales (often stock write-offs): leave them out, "
+             "or enter the real price."),
+    "E107": ("negative price or cost",
+             "Prices and costs must be positive; record a return as a negative quantity."),
+    "E108": ("duplicate line",
+             "This line is identical in every column to an earlier line; delete the "
+             "copy, or add a distinguishing field if it was a real second sale."),
+    "E109": ("cancellation with positive quantity",
+             "Lines on a cancellation order (order_id starting with C) must have a "
+             "negative quantity."),
+    "W201": ("customer_id is blank",
+             "Kept for revenue, but the line cannot count towards repeat customers."),
+}
+
+DATE_FORMATS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S")
+
+
+@dataclass(frozen=True)
+class Issue:
+    sheet: str
+    row: int          # spreadsheet row number; 1 for problems with the header
+    column: str
+    code: str
+    value: str        # the offending value as text ('' when blank)
+
+    @property
+    def is_error(self) -> bool:
+        return self.code.startswith("E")
+
+    @property
+    def reason(self) -> str:
+        return CODES[self.code][0]
+
+    @property
+    def fix(self) -> str:
+        return CODES[self.code][1]
+
+    def message(self) -> str:
+        shown = f" (value: {self.value!r})" if self.value else ""
+        return (f"{self.sheet} row {self.row}, column {self.column}: {self.code} "
+                f"{self.reason}{shown}. Fix: {self.fix}")
+
+
+@dataclass(frozen=True)
+class SaleLine:
+    row: int
+    order_id: str
+    order_date: dt.datetime
+    customer_id: str | None
+    product_id: str
+    description: str
+    quantity: int
+    unit_price: float
+    unit_cost: float | None
+    country: str
+
+    @property
+    def amount(self) -> float:
+        return self.quantity * self.unit_price
+
+    @property
+    def is_cancellation(self) -> bool:
+        return self.order_id.upper().startswith("C")
+
+
+def as_text(value: object) -> str:
+    """Text form of a cell: 13085.0 -> '13085', None -> '', spaces trimmed."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    return str(value).strip()
+
+
+def parse_date(value: object) -> dt.datetime | None:
+    if isinstance(value, dt.datetime):
+        return value
+    if isinstance(value, dt.date):
+        return dt.datetime(value.year, value.month, value.day)
+    text = as_text(value)
+    for fmt in DATE_FORMATS:
+        try:
+            return dt.datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def parse_number(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        number = float(as_text(value))
+    except ValueError:
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def parse_quantity(value: object) -> int | None:
+    number = parse_number(value)
+    if number is None or not number.is_integer():
+        return None
+    return int(number)
+
+
+def check_columns(sheet: RawSheet) -> list[Issue]:
+    present = set(sheet.columns.values())
+    return [Issue(sheet.sheet, 1, name, "E001", "")
+            for name in REQUIRED_SALES_COLUMNS if name not in present]
+
+
+def check_row(sheet_name: str, row: int, record: dict[str, object],
+              has_cost: bool) -> tuple[SaleLine | None, list[Issue]]:
+    """Check one data row; return the parsed line (None if any E-issue) and all issues."""
+    issues: list[Issue] = []
+
+    def add(column: str, code: str) -> None:
+        issues.append(Issue(sheet_name, row, column, code, as_text(record.get(column))))
+
+    for name in REQUIRED_SALES_COLUMNS:
+        if as_text(record.get(name)) == "":
+            add(name, "E101")
+    blank = {i.column for i in issues}
+
+    order_date = None
+    if "order_date" not in blank:
+        order_date = parse_date(record["order_date"])
+        if order_date is None:
+            add("order_date", "E102")
+
+    quantity = None
+    if "quantity" not in blank:
+        quantity = parse_quantity(record["quantity"])
+        if quantity is None:
+            add("quantity", "E103")
+        elif quantity == 0:
+            add("quantity", "E105")
+
+    unit_price = None
+    if "unit_price" not in blank:
+        unit_price = parse_number(record["unit_price"])
+        if unit_price is None:
+            add("unit_price", "E104")
+        elif unit_price < 0:
+            add("unit_price", "E107")
+        elif unit_price == 0:
+            add("unit_price", "E106")
+
+    unit_cost = None
+    if has_cost and as_text(record.get("unit_cost")) != "":
+        unit_cost = parse_number(record["unit_cost"])
+        if unit_cost is None:
+            add("unit_cost", "E104")
+        elif unit_cost < 0:
+            add("unit_cost", "E107")
+
+    order_id = as_text(record.get("order_id"))
+    if order_id.upper().startswith("C") and quantity is not None and quantity > 0:
+        add("quantity", "E109")
+
+    customer_id = as_text(record.get("customer_id")) or None
+    if any(i.is_error for i in issues):
+        return None, issues
+    if customer_id is None:
+        add("customer_id", "W201")
+    line = SaleLine(row=row, order_id=order_id, order_date=order_date,
+                    customer_id=customer_id, product_id=as_text(record["product_id"]),
+                    description=as_text(record.get("description")), quantity=quantity,
+                    unit_price=unit_price, unit_cost=unit_cost,
+                    country=as_text(record.get("country")))
+    return line, issues

@@ -1,0 +1,14 @@
+order_id,order_date,customer_id,product_id,description,quantity,unit_price,country
+S1,2024-01-05,C10,P1,good line,2,5.00,UK
+S2,2024-01-05,C10,P1,second order same customer,1,5.00,UK
+,2024-01-06,C11,P1,missing order id,1,5.00,UK
+S3,05/01/2024,C11,P1,US-style date,1,5.00,UK
+S4,2024-01-07,C11,P1,fractional qty,1.5,5.00,UK
+S5,2024-01-07,C11,P1,price with currency sign,1,£5.00,UK
+S6,2024-01-07,C11,P1,zero qty,0,5.00,UK
+S7,2024-01-07,C11,P1,zero price,3,0,UK
+S8,2024-01-07,C11,P1,negative price,1,-5.00,UK
+S1,2024-01-05,C10,P1,good line,2,5.00,UK
+C9,2024-01-08,C10,P1,cancellation sold not returned,2,5.00,UK
+S10,2024-01-08,,P2,no customer,1,7.50,UK
+C11,2024-01-09,C10,P1,proper cancellation,-1,5.00,UK
