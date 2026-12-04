@@ -138,3 +138,98 @@ def test_unknown_line_type_is_refused_by_the_database(typed_con):
     with pytest.raises(sqlite3.IntegrityError):
         typed_con.execute("INSERT INTO sales_lines VALUES (999,'X','2024-01-01 00:00:00',"
                           "'2024-01',NULL,'P','shipping',1,1.0,NULL,1.0)")
+
+
+# ---- gross margin -----------------------------------------------------------
+# tests/fixtures/synthetic_kpi_lines.csv has a unit cost on every line
+# (P1 costs 6.00, P2 3.00, P3 1.00). Cost of goods = quantity x unit cost:
+# Jan: O1 2x6 + 1x3 = 15; O2 3x6 = 18; O3 4x1 = 4; C1 -1x6 = -6 -> 31
+#      revenue 55.50, margin 55.50 - 31 = 24.50, margin % 24.50/55.50 = 0.441441
+# Feb: O4 2x3 + 2x1 = 8; O5 1x6 + 4x3 = 18; O6 5x6 = 30 -> 56
+#      revenue 93, margin 37, margin % 37/93 = 0.397849
+# Mar: O7 10x1 = 10; C2 -10; O8 2x6 + 2x3 + 2x1 = 20; O9 3 -> 23
+#      revenue 41.50, margin 18.50, margin % 18.50/41.50 = 0.445783
+# Apr: C3 -1x6 = -6; revenue -10, margin -4, margin % n/a (revenue not above 0),
+#      cost coverage n/a (no gross sales)
+# May: nothing: 0, 0, 0, n/a, n/a
+# Jun: O10 6; revenue 10, margin 4, margin % 0.40
+# Total: cost 110, revenue 190, margin 80, margin % 80/190 = 0.421053, coverage 1
+
+def test_margin_matches_hand_calculation_when_every_line_has_a_cost(con):
+    assert kpi_sql.has_cost_data(con)
+    got = [(m.month, m.revenue_with_cost, m.cost_of_goods, m.gross_margin, m.margin_pct,
+            m.cost_coverage) for m in kpi_sql.monthly(con)]
+    expected = [("2024-01", 55.50, 31, 24.50, 24.50 / 55.50, 1.0),
+                ("2024-02", 93, 56, 37, 37 / 93, 1.0),
+                ("2024-03", 41.50, 23, 18.50, 18.50 / 41.50, 1.0),
+                ("2024-04", -10, -6, -4, None, None),
+                ("2024-05", 0, 0, 0, None, None),
+                ("2024-06", 10, 6, 4, 0.40, 1.0)]
+    for g, e in zip(got, expected, strict=True):
+        assert g[0] == e[0]
+        assert [v is None for v in g] == [v is None for v in e]
+        assert [v for v in g[1:] if v is not None] == pytest.approx(
+            [v for v in e[1:] if v is not None])
+    t = kpi_sql.totals(con)
+    assert (t.revenue_with_cost, t.cost_of_goods, t.gross_margin, t.margin_pct,
+            t.cost_coverage) == pytest.approx((190, 110, 80, 80 / 190, 1.0))
+    assert round(t.margin_pct, 6) == 0.421053
+
+
+# tests/fixtures/synthetic_partial_cost.csv: unit cost is blank on every P2 line.
+# Jan: O1 P1 2x10 = 20 (cost 2x6 = 12); O1 POST 5 (postage: its cost is ignored);
+#      O2 P2 3x4 = 12 (no cost); C1 P1 -10 (cost -6)
+#      gross 32, product revenue 22, revenue with cost 20 - 10 = 10, cost 6,
+#      margin 4, margin % 0.40, coverage = sold with cost 20 / gross 32 = 0.625
+# Feb: O3 P2 5x4 = 20 (no cost); O4 P3 1x30 = 30 (cost 18)
+#      gross 50, revenue with cost 30, cost 18, margin 12, margin % 0.40, coverage 0.60
+# Mar: O5 P2 2x4 = 8 (no cost): revenue with cost 0, cost 0, margin 0,
+#      margin % n/a, coverage 0
+# Total: gross 90, revenue with cost 40, cost 24, margin 16, margin % 0.40,
+#        coverage 50/90 = 0.555556; three W202 warnings (the P2 lines)
+
+PARTIAL_COST = Path(__file__).parent / "fixtures" / "synthetic_partial_cost.csv"
+
+
+def test_partly_filled_cost_gives_margin_on_costed_lines_and_the_coverage():
+    result = clean(read_sheet(PARTIAL_COST))
+    assert len(result.accepted) == 7 and not result.rejected
+    assert result.warnings_by_code() == {"W202": 3}
+    assert [w.row for w in result.warnings] == [4, 6, 8]
+    con = kpi_sql.load(result.accepted)
+    rows = [(m.month, m.gross_sales, m.product_revenue, m.revenue_with_cost, m.cost_of_goods,
+             m.gross_margin, m.margin_pct, m.cost_coverage) for m in kpi_sql.monthly(con)]
+    assert rows[0][0] == "2024-01"
+    assert rows[0][1:] == pytest.approx((32, 22, 10, 6, 4, 0.40, 0.625))
+    assert rows[1][0] == "2024-02"
+    assert rows[1][1:] == pytest.approx((50, 50, 30, 18, 12, 0.40, 0.60))
+    assert rows[2][:6] == ("2024-03", 8, 8, 0, 0, 0)
+    assert rows[2][6:] == (None, 0.0)
+    t = kpi_sql.totals(con)
+    assert (t.gross_sales, t.revenue_with_cost, t.cost_of_goods, t.gross_margin,
+            t.margin_pct, t.cost_coverage) == pytest.approx((90, 40, 24, 16, 0.40, 50 / 90))
+
+
+def test_no_cost_column_means_margin_not_available_not_zero():
+    # the line-type fixture without its unit_cost column
+    sheet = read_sheet(LINE_TYPES_FIXTURE)
+    sheet.columns = {k: v for k, v in sheet.columns.items() if v != "unit_cost"}
+    result = clean(sheet)
+    assert not result.has_cost and "W202" not in result.warnings_by_code()
+    con = kpi_sql.load(result.accepted)
+    assert not kpi_sql.has_cost_data(con)
+    for m in kpi_sql.monthly(con):
+        assert (m.revenue_with_cost, m.cost_of_goods, m.gross_margin, m.margin_pct,
+                m.cost_coverage) == (None, None, None, None, None)
+    t = kpi_sql.totals(con)
+    assert (t.revenue_with_cost, t.cost_of_goods, t.gross_margin, t.margin_pct,
+            t.cost_coverage) == (None, None, None, None, None)
+
+
+def test_cost_on_non_product_lines_only_is_not_cost_data():
+    # a postage line with a cost does not make a product margin
+    result = clean(read_sheet(PARTIAL_COST))
+    postage_only = [ln for ln in result.accepted if ln.line_type == "postage"]
+    con = kpi_sql.load(postage_only)
+    assert not kpi_sql.has_cost_data(con)
+    assert kpi_sql.monthly(con)[0].gross_margin is None

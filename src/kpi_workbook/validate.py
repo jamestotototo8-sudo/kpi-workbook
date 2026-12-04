@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
-from .line_types import classify
+from .line_types import PRODUCT, classify
 from .reader import RawSheet
 from .template import REQUIRED_SALES_COLUMNS
 
@@ -39,6 +39,9 @@ CODES: dict[str, tuple[str, str]] = {
              "negative quantity."),
     "W201": ("customer_id is blank",
              "Kept for revenue, but the line cannot count towards repeat customers."),
+    "W202": ("unit_cost is blank on a product line",
+             "Kept for revenue, but left out of gross margin; fill in the cost to "
+             "include it."),
 }
 
 DATE_FORMATS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S")
@@ -201,8 +204,11 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
         return None, issues
     if customer_id is None:
         add("customer_id", "W201")
+    product_id = as_text(record["product_id"])
+    if has_cost and unit_cost is None and classify(product_id) == PRODUCT:
+        add("unit_cost", "W202")
     line = SaleLine(row=row, order_id=order_id, order_date=order_date,
-                    customer_id=customer_id, product_id=as_text(record["product_id"]),
+                    customer_id=customer_id, product_id=product_id,
                     description=as_text(record.get("description")), quantity=quantity,
                     unit_price=unit_price, unit_cost=unit_cost,
                     country=as_text(record.get("country")))
