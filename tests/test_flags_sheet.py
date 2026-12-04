@@ -78,7 +78,8 @@ def test_flags_sheet_lists_each_flagged_month_with_rule_and_numbers(tmp_path):
 def test_monthly_flag_column_and_highlight_ranges(tmp_path):
     ws = build(tmp_path, "synthetic_yoy_partial.csv")["Monthly"]
     # 15 months 2023-01..2024-03 in rows 2-16; flags listed in Flags rows 2-6
-    assert ws["AG1"].value == "flags" and ws.max_column == 33
+    assert ws["AG1"].value == "flags" and ws["AH1"].value == "mom_growth_chart"
+    assert ws.max_column == 34  # AH: growth for the Dashboard chart
     assert ws["AG2"].value == "=COUNTIF(Flags!$A$2:$A$6,A2)"
     assert ws["AG15"].value == "=COUNTIF(Flags!$A$2:$A$6,A15)"
     assert ws["A15"].value == "2024-02"  # the month two rules flag

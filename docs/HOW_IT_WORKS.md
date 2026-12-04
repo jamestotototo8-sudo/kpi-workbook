@@ -800,7 +800,50 @@ smoother than one shop's sales; 2020 is the only shock tested by name; and
 median / MAD needs 18 months of history, so a shop with a shorter file gets
 only the month-over-month rule.
 
-## 14. What the tool does not do yet
+## 14. The two charts on the Dashboard
 
-Charts are planned in `docs/ROADMAP.md`. They are not in this version, and
-no result for them is claimed.
+An owner reads a trend faster from a picture than from a column of numbers.
+To the right of the Dashboard KPIs (from cell E4) there are two native Excel
+charts. They are not pictures: each one points at cells on the Monthly sheet,
+so when a formula there changes, the chart redraws.
+
+- **Net revenue by month** (bar chart). Bars come from Monthly `H2:H<last>`
+  (net revenue), labels from `A2:A<last>` (the months). A partial month's bar
+  is drawn lighter. On the UCI extract the data ends on 9 December 2011, so
+  December 2011 holds 9 days of sales; at full colour it would look like a
+  collapse. The colour is set when the file is built, from the same partial
+  flag as Monthly column AA.
+- **Month-over-month growth** (line chart). Points come from Monthly
+  `AH2:AH<last>`, a chart column next to the flags:
+  `=IF(ISNUMBER(K2),K2,NA())`. Column K holds the text `n/a` when growth is
+  not defined (first month, a partial month on either side, or a month
+  before that was zero or negative). A chart draws text as 0, so a plain
+  reference to K would show a 0% point, "no change", for a month where
+  there is no answer at all. `#N/A` is the spreadsheet value that charts
+  leave out. The chart is also set to join the line across a left-out point
+  ("span"); without that, LibreOffice draws `#N/A` as 0 as well. Every real
+  month has a round marker, so a month without a marker is a month whose
+  growth is `n/a`. The line is straight between months, not smoothed: a
+  smooth curve dips and peaks between points at values no month had.
+
+Worked example, `tests/fixtures/synthetic_yoy_partial.csv` (made up): 15
+months, January 2023 to March 2024, with January 2023 starting on the 16th
+and March 2024 ending on the 10th. The bar chart has 15 bars, the first and
+the last lighter. On the growth chart January 2023 has no point (nothing
+before it), February 2023 has none (the month before is partial), March
+2023 is at 50 / 40 - 1 = +25%, April 2023 is at 0% (50 after 50: a real
+"no change", so it does get a point), February 2024 is at 50 / 30 - 1 =
++66.7%, and March 2024 has no point (partial). `tests/test_charts.py`
+checks these values after LibreOffice recalculates the file, and checks the
+chart types, titles and cell ranges.
+
+`reconcile` does not count the chart column as a KPI, but it checks it: in
+each month the column must equal the SQL growth within 0.005, or be `#N/A`
+where SQL has no growth. `#N/A` anywhere else is still reported as an error
+cell.
+
+## 15. What the tool does not do yet
+
+The one-page Summary sheet, the Definitions sheet and the other items in
+`docs/ROADMAP.md` are not in this version, and no result for them is
+claimed.

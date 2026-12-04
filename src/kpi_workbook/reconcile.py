@@ -22,7 +22,9 @@ been calculated when the file is saved. This module:
    a cash cell that cannot be calculated must give its reason (no expense
    data, no opening balance, or both);
 4. scans every cell of every sheet for spreadsheet errors such as #REF!,
-   #DIV/0! or #VALUE!.
+   #DIV/0! or #VALUE!. The one error allowed is #N/A in the chart column
+   (Monthly AH), and only in a month whose growth SQL has no value; where SQL
+   has growth, that column must equal it.
 
 LibreOffice is found through the KPI_WORKBOOK_SOFFICE environment variable,
 then `soffice` or `libreoffice` on the PATH, then the usual macOS location.
@@ -41,7 +43,8 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from .kpi_sql import LineTypeTotal, MonthKpi, Totals, latest_full_month
-from .workbook import CASH_FIELDS, NO_COST_DATA, NOT_AVAILABLE, cash_not_available
+from .workbook import (CASH_FIELDS, CHART_GROWTH_COLUMN, NO_COST_DATA, NOT_AVAILABLE,
+                       cash_not_available)
 
 TOLERANCE = 0.005
 MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
@@ -220,7 +223,7 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for cell in row:
-                if cell.data_type == "e":
+                if cell.data_type == "e" and not _chart_no_point(ws.title, cell):
                     report.error_cells.append((ws.title, cell.coordinate, str(cell.value)))
 
     # no cost or expense data: SQL gives None, the workbook the reason
@@ -241,6 +244,10 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
             report.checks.append(Check("Monthly", f"{col}{r}", f"{m.month} {name}",
                                        getattr(m, name), monthly[f"{col}{r}"].value,
                                        na(name)))
+        problem = chart_growth_problem(f"{CHART_GROWTH_COLUMN}{r}", m.mom_growth,
+                                       monthly[f"{CHART_GROWTH_COLUMN}{r}"].value)
+        if problem:
+            report.problems.append(problem)
 
     dash = wb["Dashboard"]
     for ref, (label, name) in DASHBOARD_CELLS.items():
@@ -260,6 +267,24 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
             report.checks.append(Check("Line Types", f"{col}{r}", f"{t.line_type} {name}",
                                        getattr(t, name), types_ws[f"{col}{r}"].value))
     return report
+
+
+def _chart_no_point(sheet: str, cell) -> bool:
+    """#N/A in Monthly AH is how the chart skips an n/a growth, not an error."""
+    return (sheet == "Monthly" and cell.column_letter == CHART_GROWTH_COLUMN
+            and cell.row >= 2 and cell.value == "#N/A")
+
+
+def chart_growth_problem(ref: str, expected: float | None, actual: object) -> str | None:
+    """Monthly AH must be #N/A where SQL has no growth and the growth otherwise."""
+    if expected is None:
+        if actual == "#N/A":
+            return None
+        return f"Monthly!{ref} chart growth: workbook {actual!r}, expected #N/A (growth n/a)"
+    if (isinstance(actual, (int, float)) and not isinstance(actual, bool)
+            and abs(actual - expected) <= TOLERANCE):
+        return None
+    return f"Monthly!{ref} chart growth: workbook {actual!r}, SQL {expected:.6f}"
 
 
 def reconcile(workbook_path: str | Path, months: list[MonthKpi], totals: Totals,
