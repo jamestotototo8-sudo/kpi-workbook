@@ -7,6 +7,7 @@
     "Google Sheets",
     "SQL / SQLite",
     "Data validation",
+    "LibreOffice headless",
     "GitHub Actions"
   ],
   "targets": [
@@ -17,13 +18,11 @@
     "SQL reporting"
   ],
   "bullets": [
-    "Built a Python CLI that turns raw sales CSV/Excel sheets into a KPI workbook (revenue, AOV, MoM growth) with live SUMIFS formulas that also open in Google Sheets",
-    "Validated 18,969 real UCI retail invoice lines with 10 error codes; quarantined 646 bad rows (513 duplicates, 133 zero-price) with row, reason and fix; counts reconcile",
-    "Computed monthly KPIs in SQLite views and Excel formulas; benchmarked the full pipeline at about 11,300 lines/second, tested against hand-calculated values in CI"
+    "Built a Python CLI turning sales CSV/Excel into KPI workbooks; all 156 formula KPIs reconcile with SQL on UCI data"
   ],
   "summary": {
     "what": "A command-line tool that checks a small business's raw sales sheet and writes a monthly KPI workbook for Excel and Google Sheets: net revenue, orders, average order value and month-over-month growth, plus a log of every rejected row with its reason and fix.",
-    "how": "Python reads CSV or xlsx through a documented template or a header mapping, validates each row with error codes, quarantines failures while checking that rows read equal accepted plus rejected, computes KPIs in SQLite views, and writes an openpyxl workbook whose KPI cells are SUMIFS formulas over the cleaned data. Tested on hand-calculated fixtures and on a committed extract of the real UCI Online Retail II data.",
+    "how": "Python reads CSV or xlsx through a documented template or a header mapping, validates each row with error codes, quarantines failures while checking that rows read equal accepted plus rejected, computes KPIs in SQLite views, and writes an openpyxl workbook whose KPI cells are SUMIFS formulas over the cleaned data. Tested on hand-calculated fixtures and on a committed extract of the real UCI Online Retail II data. A reconcile command recalculates the workbook in LibreOffice headless and compares every KPI cell with SQL within 0.005.",
     "hardest": "Deciding what a number means when the data is messy: cancellations and returns as negative lines, exact duplicate rows, zero-price write-offs, months with no sales, and growth after a zero or negative month, which is shown as not available instead of a misleading figure.",
     "say": "I built a tool that turns a messy sales export into a monthly KPI workbook an owner can trust. On real UCI retail data it rejected 646 of 18,969 lines, mostly exact duplicates, and listed each with the reason, and every KPI is a live Excel formula that I also compute in SQL. I can walk through any figure, for example how AOV and month-over-month growth are defined and when they show n/a."
   }
