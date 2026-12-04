@@ -11,3 +11,4 @@ data/raw/
 out/
 # planning file kept outside the repo history
 .jobmax_issues.json
+.tools/

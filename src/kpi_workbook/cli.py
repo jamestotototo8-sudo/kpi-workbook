@@ -1,18 +1,21 @@
-"""Command line: kpi-workbook template | validate | build."""
+"""Command line: kpi-workbook template | validate | build | reconcile."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 from . import __version__, kpi_sql
 from .clean import CleanResult, clean
+from .reconcile import TOLERANCE, LibreOfficeNotFound, reconcile
 from .reader import read_sheet
 from .template import MAPPINGS, write_blank_template
 from .workbook import build_workbook
 
 EXIT_OK, EXIT_FILE_UNUSABLE, EXIT_ROWS_REJECTED = 0, 2, 3
+EXIT_NOT_RECONCILED, EXIT_NO_LIBREOFFICE = 4, 5
 
 
 def _load(args) -> CleanResult:
@@ -70,6 +73,37 @@ def cmd_build(args) -> int:
     return EXIT_OK
 
 
+def cmd_reconcile(args) -> int:
+    result = _load(args)
+    print(f"rows read: {result.rows_read}  accepted: {len(result.accepted)}  "
+          f"rejected: {len(result.rejected)}")
+    if not result.usable:
+        print("not reconciled: the file is missing required columns", file=sys.stderr)
+        return EXIT_FILE_UNUSABLE
+    con = kpi_sql.load(result.accepted)
+    months, totals = kpi_sql.monthly(con), kpi_sql.totals(con)
+    try:
+        with tempfile.TemporaryDirectory(prefix="kpi_build_") as tmp:
+            book = args.workbook or build_workbook(
+                result, months, Path(tmp) / "kpi_workbook.xlsx", Path(args.input).name)
+            report = reconcile(book, months, totals)
+    except LibreOfficeNotFound as exc:
+        print(exc, file=sys.stderr)
+        return EXIT_NO_LIBREOFFICE
+    print(f"workbook: {args.workbook or '(built from the input)'}  "
+          f"recalculated by LibreOffice in {report.recalc_seconds:.1f} s")
+    print(f"KPI cells compared: {len(report.checks)}  matched: {report.matched}  "
+          f"mismatched: {len(report.mismatches)}  (tolerance {TOLERANCE})")
+    print(f"error cells (#REF!, #DIV/0!, #VALUE!, ...): {len(report.error_cells)}")
+    for check in report.mismatches[:args.max_messages]:
+        print("  mismatch " + check.message())
+    for sheet, cell, err in report.error_cells[:args.max_messages]:
+        print(f"  error {sheet}!{cell}: {err}")
+    for problem in report.problems:
+        print("  layout " + problem)
+    return EXIT_OK if report.ok else EXIT_NOT_RECONCILED
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kpi-workbook",
@@ -83,7 +117,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     for name, func, helptext in (
             ("validate", cmd_validate, "check a sales file and list problems"),
-            ("build", cmd_build, "check a sales file and write the KPI workbook")):
+            ("build", cmd_build, "check a sales file and write the KPI workbook"),
+            ("reconcile", cmd_reconcile,
+             "recalculate the workbook in LibreOffice and compare every KPI with SQL")):
         p = sub.add_parser(name, help=helptext)
         p.add_argument("input", help="sales file (.csv or .xlsx)")
         p.add_argument("--mapping", choices=sorted(MAPPINGS), default="template",
@@ -93,6 +129,9 @@ def build_parser() -> argparse.ArgumentParser:
                        help="how many row problems to print (default 20)")
         if name == "build":
             p.add_argument("-o", "--output", default="kpi_workbook.xlsx")
+        if name == "reconcile":
+            p.add_argument("--workbook", help="workbook made by `build` from the same input "
+                                              "(default: build one in a temporary folder)")
         p.set_defaults(func=func)
     return parser
 

@@ -1,0 +1,192 @@
+"""Check that the workbook formulas give the same KPIs as the SQL views.
+
+The workbook written by `build` holds formulas, not numbers, so nothing has
+been calculated when the file is saved. This module:
+
+1. opens the file in LibreOffice without a window (headless), forces a full
+   recalculation and saves a copy with the calculated values;
+2. reads every KPI cell of the Monthly sheet (gross sales, returns, net
+   revenue, orders, AOV and growth for each month) and of the Dashboard
+   (the six headline KPIs);
+3. compares each one with the value from kpi_sql. Two numbers match when they
+   differ by at most TOLERANCE (half a penny, or 0.005 for a growth ratio).
+   'n/a' matches only 'n/a': an undefined KPI must not come back as a number;
+4. scans every cell of every sheet for spreadsheet errors such as #REF!,
+   #DIV/0! or #VALUE!.
+
+LibreOffice is found through the KPI_WORKBOOK_SOFFICE environment variable,
+then `soffice` or `libreoffice` on the PATH, then the usual macOS location.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from openpyxl import load_workbook
+
+from .kpi_sql import MonthKpi, Totals
+from .workbook import NOT_AVAILABLE
+
+TOLERANCE = 0.005
+MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+
+# Monthly sheet: column letter -> MonthKpi field
+MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "net_revenue",
+                   "E": "orders", "F": "aov", "G": "mom_growth"}
+# Dashboard: cell -> (label written in column A, Totals field or the last month's growth)
+DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
+                   "B6": ("Gross sales", "gross_sales"),
+                   "B7": ("Returns and cancellations", "returns"),
+                   "B8": ("Orders", "orders"),
+                   "B9": ("Average order value", "aov"),
+                   "B10": ("Latest month-over-month growth", "mom_growth")}
+
+# Ask LibreOffice to recalculate every formula when it loads a file, instead
+# of trusting values cached in the file (openpyxl writes none).
+_RECALC_SETTINGS = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" \
+xmlns:xs="http://www.w3.org/2001/XMLSchema" \
+xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Calc/Formula/Load">\
+<prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Office.Calc/Formula/Load">\
+<prop oor:name="ODFRecalcMode" oor:op="fuse"><value>0</value></prop></item>
+</oor:items>
+"""
+
+
+class LibreOfficeNotFound(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Check:
+    sheet: str
+    cell: str
+    kpi: str
+    expected: float | int | None   # SQL value; None means 'n/a'
+    actual: object                 # value after recalculation
+
+    @property
+    def matches(self) -> bool:
+        if self.expected is None:
+            return self.actual == NOT_AVAILABLE
+        if isinstance(self.actual, bool) or not isinstance(self.actual, (int, float)):
+            return False
+        return abs(self.actual - self.expected) <= TOLERANCE
+
+    def message(self) -> str:
+        want = NOT_AVAILABLE if self.expected is None else f"{self.expected:.6f}"
+        return (f"{self.sheet}!{self.cell} {self.kpi}: workbook {self.actual!r}, "
+                f"SQL {want}")
+
+
+@dataclass
+class Report:
+    checks: list[Check] = field(default_factory=list)
+    error_cells: list[tuple[str, str, str]] = field(default_factory=list)  # sheet, cell, error
+    problems: list[str] = field(default_factory=list)  # layout problems (wrong month, label)
+    recalc_seconds: float = 0.0
+
+    @property
+    def mismatches(self) -> list[Check]:
+        return [c for c in self.checks if not c.matches]
+
+    @property
+    def matched(self) -> int:
+        return len(self.checks) - len(self.mismatches)
+
+    @property
+    def ok(self) -> bool:
+        return not self.mismatches and not self.error_cells and not self.problems
+
+
+def find_soffice() -> str:
+    candidates = [os.environ.get("KPI_WORKBOOK_SOFFICE"), shutil.which("soffice"),
+                  shutil.which("libreoffice"), MACOS_SOFFICE]
+    for c in candidates:
+        if c and Path(c).is_file():
+            return c
+    raise LibreOfficeNotFound(
+        "LibreOffice was not found. Install it (Ubuntu: apt install libreoffice-calc; "
+        "macOS: libreoffice.org) or set KPI_WORKBOOK_SOFFICE to the soffice program.")
+
+
+def recalculate(path: str | Path, out_dir: str | Path, soffice: str | None = None,
+                timeout: int = 600) -> Path:
+    """Recalculate `path` in LibreOffice and save the result as out_dir/<same name>."""
+    path, out_dir = Path(path).resolve(), Path(out_dir).resolve()
+    if out_dir == path.parent:
+        raise ValueError("out_dir must differ from the workbook's folder")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    soffice = soffice or find_soffice()
+    # A fresh LibreOffice profile: no clash with a running LibreOffice, and the
+    # always-recalculate setting does not touch the user's own settings.
+    with tempfile.TemporaryDirectory(prefix="kpi_lo_profile_") as profile:
+        user = Path(profile) / "user"
+        user.mkdir()
+        (user / "registrymodifications.xcu").write_text(_RECALC_SETTINGS, encoding="utf-8")
+        cmd = [soffice, f"-env:UserInstallation={Path(profile).as_uri()}", "--headless",
+               "--norestore", "--nologo", "--convert-to", "xlsx:Calc MS Excel 2007 XML",
+               "--outdir", str(out_dir), str(path)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    out = out_dir / (path.stem + ".xlsx")
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError(f"LibreOffice could not recalculate {path.name} "
+                           f"(exit {proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
+    return out
+
+
+def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals) -> Report:
+    """Compare the calculated values in a recalculated workbook with the SQL results."""
+    wb = load_workbook(recalculated, data_only=True)
+    report = Report()
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type == "e":
+                    report.error_cells.append((ws.title, cell.coordinate, str(cell.value)))
+
+    monthly = wb["Monthly"]
+    month_rows = sum(1 for (v,) in monthly.iter_rows(min_row=2, max_col=1, values_only=True)
+                     if v is not None)
+    if month_rows != len(months):
+        report.problems.append(f"Monthly has {month_rows} month rows, SQL has {len(months)}")
+    for i, m in enumerate(months):
+        r = i + 2
+        if monthly[f"A{r}"].value != m.month:
+            report.problems.append(f"Monthly!A{r} is {monthly[f'A{r}'].value!r}, "
+                                   f"SQL month is {m.month}")
+        for col, name in MONTHLY_COLUMNS.items():
+            report.checks.append(Check("Monthly", f"{col}{r}", f"{m.month} {name}",
+                                       getattr(m, name), monthly[f"{col}{r}"].value))
+
+    dash = wb["Dashboard"]
+    for ref, (label, name) in DASHBOARD_CELLS.items():
+        if dash[f"A{ref[1:]}"].value != label:
+            report.problems.append(f"Dashboard!A{ref[1:]} is {dash[f'A{ref[1:]}'].value!r}, "
+                                   f"expected {label!r}")
+        if name == "mom_growth":
+            expected = months[-1].mom_growth if months else None
+        else:
+            expected = getattr(totals, name)
+        report.checks.append(Check("Dashboard", ref, name, expected, dash[ref].value))
+    return report
+
+
+def reconcile(workbook_path: str | Path, months: list[MonthKpi], totals: Totals,
+              soffice: str | None = None) -> Report:
+    """Recalculate the workbook in LibreOffice and compare every KPI cell with SQL."""
+    with tempfile.TemporaryDirectory(prefix="kpi_recalc_") as tmp:
+        t0 = time.perf_counter()
+        out = recalculate(workbook_path, tmp, soffice)
+        seconds = time.perf_counter() - t0
+        report = compare(out, months, totals)
+    report.recalc_seconds = seconds
+    return report
