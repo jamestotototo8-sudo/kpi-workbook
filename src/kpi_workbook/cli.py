@@ -69,6 +69,12 @@ def cmd_build(args) -> int:
     aov = "n/a" if totals.aov is None else f"{totals.aov:,.2f}"
     print(f"months: {len(months)}  net revenue: {totals.net_revenue:,.2f}  "
           f"orders: {totals.orders:,}  AOV: {aov}")
+    print(f"  product revenue: {totals.product_revenue:,.2f}  postage: {totals.postage:,.2f}  "
+          f"discounts: {totals.discounts:,.2f}  adjustments: {totals.adjustments:,.2f}")
+    print(f"  not in revenue: fees {totals.fees_excluded:,.2f}  "
+          f"test lines {totals.test_excluded:,.2f}")
+    for t in kpi_sql.line_type_totals(con):
+        print(f"  {t.line_type:<10} lines: {t.lines:>6,}  amount: {t.amount:>12,.2f}")
     print(f"wrote {path}")
     return EXIT_OK
 
@@ -86,7 +92,7 @@ def cmd_reconcile(args) -> int:
         with tempfile.TemporaryDirectory(prefix="kpi_build_") as tmp:
             book = args.workbook or build_workbook(
                 result, months, Path(tmp) / "kpi_workbook.xlsx", Path(args.input).name)
-            report = reconcile(book, months, totals)
+            report = reconcile(book, months, totals, kpi_sql.line_type_totals(con))
     except LibreOfficeNotFound as exc:
         print(exc, file=sys.stderr)
         return EXIT_NO_LIBREOFFICE

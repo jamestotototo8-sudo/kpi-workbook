@@ -5,9 +5,10 @@ been calculated when the file is saved. This module:
 
 1. opens the file in LibreOffice without a window (headless), forces a full
    recalculation and saves a copy with the calculated values;
-2. reads every KPI cell of the Monthly sheet (gross sales, returns, net
-   revenue, orders, AOV and growth for each month) and of the Dashboard
-   (the six headline KPIs);
+2. reads every KPI cell of the Monthly sheet (12 per month: gross sales,
+   returns, product revenue, postage, discounts, adjustments, net revenue,
+   orders, AOV, growth, fees and test lines), of the Dashboard (the 12
+   headline KPIs) and of the Line Types sheet (lines and amount per type);
 3. compares each one with the value from kpi_sql. Two numbers match when they
    differ by at most TOLERANCE (half a penny, or 0.005 for a growth ratio).
    'n/a' matches only 'n/a': an undefined KPI must not come back as a number;
@@ -30,22 +31,32 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from .kpi_sql import MonthKpi, Totals
+from .kpi_sql import LineTypeTotal, MonthKpi, Totals
 from .workbook import NOT_AVAILABLE
 
 TOLERANCE = 0.005
 MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
 
 # Monthly sheet: column letter -> MonthKpi field
-MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "net_revenue",
-                   "E": "orders", "F": "aov", "G": "mom_growth"}
+MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "product_revenue",
+                   "E": "postage", "F": "discounts", "G": "adjustments",
+                   "H": "net_revenue", "I": "orders", "J": "aov", "K": "mom_growth",
+                   "L": "fees_excluded", "M": "test_excluded"}
 # Dashboard: cell -> (label written in column A, Totals field or the last month's growth)
 DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
-                   "B6": ("Gross sales", "gross_sales"),
-                   "B7": ("Returns and cancellations", "returns"),
-                   "B8": ("Orders", "orders"),
-                   "B9": ("Average order value", "aov"),
-                   "B10": ("Latest month-over-month growth", "mom_growth")}
+                   "B6": ("Product revenue", "product_revenue"),
+                   "B7": ("Gross sales", "gross_sales"),
+                   "B8": ("Returns and cancellations", "returns"),
+                   "B9": ("Postage", "postage"),
+                   "B10": ("Discounts", "discounts"),
+                   "B11": ("Adjustments", "adjustments"),
+                   "B12": ("Orders", "orders"),
+                   "B13": ("Average order value", "aov"),
+                   "B14": ("Latest month-over-month growth", "mom_growth"),
+                   "B15": ("Fees (not in revenue)", "fees_excluded"),
+                   "B16": ("Test lines (not in revenue)", "test_excluded")}
+# Line Types sheet: column letter -> LineTypeTotal field; one row per type from row 2
+LINE_TYPE_COLUMNS = {"D": "lines", "E": "amount"}
 
 # Ask LibreOffice to recalculate every formula when it loads a file, instead
 # of trusting values cached in the file (openpyxl writes none).
@@ -143,7 +154,8 @@ def recalculate(path: str | Path, out_dir: str | Path, soffice: str | None = Non
     return out
 
 
-def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals) -> Report:
+def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
+            line_types: list[LineTypeTotal]) -> Report:
     """Compare the calculated values in a recalculated workbook with the SQL results."""
     wb = load_workbook(recalculated, data_only=True)
     report = Report()
@@ -177,16 +189,25 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals) ->
         else:
             expected = getattr(totals, name)
         report.checks.append(Check("Dashboard", ref, name, expected, dash[ref].value))
+
+    types_ws = wb["Line Types"]
+    for r, t in enumerate(line_types, start=2):
+        if types_ws[f"A{r}"].value != t.line_type:
+            report.problems.append(f"Line Types!A{r} is {types_ws[f'A{r}'].value!r}, "
+                                   f"SQL line type is {t.line_type}")
+        for col, name in LINE_TYPE_COLUMNS.items():
+            report.checks.append(Check("Line Types", f"{col}{r}", f"{t.line_type} {name}",
+                                       getattr(t, name), types_ws[f"{col}{r}"].value))
     return report
 
 
 def reconcile(workbook_path: str | Path, months: list[MonthKpi], totals: Totals,
-              soffice: str | None = None) -> Report:
+              line_types: list[LineTypeTotal], soffice: str | None = None) -> Report:
     """Recalculate the workbook in LibreOffice and compare every KPI cell with SQL."""
     with tempfile.TemporaryDirectory(prefix="kpi_recalc_") as tmp:
         t0 = time.perf_counter()
         out = recalculate(workbook_path, tmp, soffice)
         seconds = time.perf_counter() - t0
-        report = compare(out, months, totals)
+        report = compare(out, months, totals, line_types)
     report.recalc_seconds = seconds
     return report

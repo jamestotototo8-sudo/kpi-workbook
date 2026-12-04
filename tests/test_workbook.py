@@ -24,7 +24,8 @@ def kpi_book(tmp_path):
 
 
 def test_sheets_in_order(kpi_book):
-    assert kpi_book.sheetnames == ["Dashboard", "Monthly", "Clean Data", "Rejected Rows"]
+    assert kpi_book.sheetnames == ["Dashboard", "Monthly", "Line Types", "Clean Data",
+                                   "Rejected Rows"]
 
 
 def test_monthly_rows_are_formulas_over_clean_data(kpi_book):
@@ -32,30 +33,41 @@ def test_monthly_rows_are_formulas_over_clean_data(kpi_book):
     assert [ws.cell(r, 1).value for r in range(2, 8)] == [
         "2024-01", "2024-02", "2024-03", "2024-04", "2024-05", "2024-06"]
     # 18 lines -> Clean Data rows 2..19
-    assert ws["B3"].value == ("=SUMIFS('Clean Data'!$K$2:$K$19,'Clean Data'!$D$2:$D$19,A3,"
-                              "'Clean Data'!$H$2:$H$19,\">0\")")
+    assert ws["B3"].value == ("=SUMIFS('Clean Data'!$L$2:$L$19,'Clean Data'!$D$2:$D$19,A3,"
+                              "'Clean Data'!$H$2:$H$19,\"product\",'Clean Data'!$I$2:$I$19,\">0\")")
     assert ws["D3"].value == "=B3+C3"
-    assert ws["E3"].value == "=SUMIFS('Clean Data'!$L$2:$L$19,'Clean Data'!$D$2:$D$19,A3)"
-    assert ws["F3"].value == '=IF(E3=0,"n/a",B3/E3)'
-    assert ws["G2"].value == "n/a"  # first month has nothing to compare with
-    assert ws["G3"].value == '=IF(D2<=0,"n/a",D3/D2-1)'
+    assert ws["E3"].value == ("=SUMIFS('Clean Data'!$L$2:$L$19,'Clean Data'!$D$2:$D$19,A3,"
+                              "'Clean Data'!$H$2:$H$19,\"postage\")")
+    assert ws["H3"].value == "=D3+E3+F3+G3"
+    assert ws["I3"].value == "=SUMIFS('Clean Data'!$M$2:$M$19,'Clean Data'!$D$2:$D$19,A3)"
+    assert ws["J3"].value == '=IF(I3=0,"n/a",B3/I3)'
+    assert ws["K2"].value == "n/a"  # first month has nothing to compare with
+    assert ws["K3"].value == '=IF(H2<=0,"n/a",H3/H2-1)'
+    assert ws["L3"].value.endswith(",'Clean Data'!$H$2:$H$19,\"fee\")")
+    assert ws["M3"].value.endswith(",'Clean Data'!$H$2:$H$19,\"test\")")
 
 
 def test_order_count_column_counts_each_order_once_per_month(kpi_book):
     ws = kpi_book["Clean Data"]
     counts: dict[str, int] = {}
     for row in ws.iter_rows(min_row=2, values_only=True):
-        counts[row[3]] = counts.get(row[3], 0) + row[11]
+        counts[row[3]] = counts.get(row[3], 0) + row[12]
     # same order counts as kpi_sql: Jan 3, Feb 3, Mar 3, Apr 0 (cancellation only), Jun 1
     assert counts == {"2024-01": 3, "2024-02": 3, "2024-03": 3, "2024-04": 0, "2024-06": 1}
-    assert ws["K2"].value == "=H2*I2"
+    assert ws["L2"].value == "=I2*J2"
 
 
 def test_dashboard_kpis_reference_monthly(kpi_book):
     ws = kpi_book["Dashboard"]
-    assert ws["A5"].value == "Net revenue" and ws["B5"].value == "=SUM(Monthly!D2:D7)"
-    assert ws["A9"].value == "Average order value" and ws["B9"].value == '=IF(B8=0,"n/a",B6/B8)'
-    assert ws["B10"].value == "=Monthly!G7"
+    assert ws["A5"].value == "Net revenue" and ws["B5"].value == "=SUM(Monthly!H2:H7)"
+    assert ws["A6"].value == "Product revenue" and ws["B6"].value == "=SUM(Monthly!D2:D7)"
+    assert ws["A9"].value == "Postage" and ws["B9"].value == "=SUM(Monthly!E2:E7)"
+    assert ws["A12"].value == "Orders" and ws["B12"].value == "=SUM(Monthly!I2:I7)"
+    assert ws["A13"].value == "Average order value"
+    assert ws["B13"].value == '=IF(B12=0,"n/a",B7/B12)'
+    assert ws["B14"].value == "=Monthly!K7"
+    assert ws["A15"].value == "Fees (not in revenue)" and ws["B15"].value == "=SUM(Monthly!L2:L7)"
+    assert ws["A16"].value == "Test lines (not in revenue)"
 
 
 def test_formula_like_text_from_input_stays_text(tmp_path):
@@ -88,6 +100,30 @@ def test_rejected_rows_sheet_lists_reason_and_fix(tmp_path):
                            "date not readable")
     assert rows[1][6] == "05/01/2024"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(14, 30)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(19, 35)}
     assert quality["Rows read"] == 13 and quality["Rows accepted"] == 4
     assert quality["Rows rejected"] == 9 and quality["  warning W201"] == 1
+
+
+def test_line_types_land_in_their_column_and_sheet(tmp_path):
+    book, _ = build(tmp_path, read_sheet(FIXTURES / "synthetic_line_types.csv"))
+    clean_ws = book["Clean Data"]
+    assert clean_ws["H1"].value == "line_type"
+    types = [(row[5], row[7], row[12]) for row in clean_ws.iter_rows(min_row=2, values_only=True)]
+    # product_id, line_type, order_count; only sold product lines count an order
+    assert types == [
+        ("P1", "product", 1), ("POST", "postage", 0), ("P2", "product", 1),
+        ("DOT", "postage", 0), ("D", "discount", 0), ("BANK CHARGES", "fee", 0),
+        ("P1", "product", 0), ("POST", "postage", 0), ("TEST001", "test", 0),
+        ("P3", "product", 1), ("M", "adjustment", 0), ("ADJUST", "adjustment", 0),
+        ("AMAZONFEE", "fee", 0), ("CRUK", "fee", 0), ("S", "adjustment", 0),
+        ("post", "postage", 0), ("C2", "postage", 0), ("P1", "product", 1)]
+    ws = book["Line Types"]
+    rows = list(ws.iter_rows(min_row=2, max_row=7, values_only=True))
+    assert [(r[0], r[1]) for r in rows] == [
+        ("product", "yes"), ("postage", "yes"), ("discount", "yes"), ("adjustment", "yes"),
+        ("fee", "no"), ("test", "no")]
+    assert rows[4][2] == "BANK CHARGES, AMAZONFEE, CRUK"
+    assert "costs the business pays, not sales" in rows[4][5]
+    assert ws["D2"].value == "=COUNTIF('Clean Data'!$H$2:$H$19,A2)"
+    assert ws["E6"].value == "=SUMIFS('Clean Data'!$L$2:$L$19,'Clean Data'!$H$2:$H$19,A6)"

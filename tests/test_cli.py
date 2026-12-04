@@ -48,7 +48,11 @@ def test_build_on_committed_real_sample(tmp_path, capsys):
     assert main(["build", str(SAMPLE), "--mapping", "uci", "-o", str(out_path)]) == 0
     out = capsys.readouterr().out
     assert "rows read: 18969  accepted: 18323  rejected: 646" in out
-    assert "months: 25" in out
+    assert "months: 25  net revenue: 420,442.17  orders: 770  AOV: 550.74" in out
+    # non-product lines of the real extract, by line type
+    assert "postage    lines:     88  amount:     9,153.25" in out
+    assert "fee        lines:      4  amount:      -164.52" in out
+    assert "test       lines:      1  amount:        22.50" in out
     wb = load_workbook(out_path, read_only=True)
     assert wb["Monthly"].max_row == 26  # 2009-12 .. 2011-12
     assert wb["Clean Data"].max_row == 18324
