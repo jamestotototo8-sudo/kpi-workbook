@@ -44,6 +44,17 @@ All notable changes to this project are listed here.
   2011 is partial (9 of 31 days); on the full year sheets it would have shown
   about -70% month over month although sales per day were within 5% of
   November.
+- Cash view with running balance: an optional Expenses sheet in the template
+  (date, category, amount, description), also readable from a separate file
+  with `--expenses`, and `--opening-balance` on `build` and `reconcile`.
+  Monthly columns AB-AF give cash in (net revenue), cash out, net cash flow
+  and opening and closing balance, as formulas over a new Expenses sheet;
+  the Dashboard shows the stated opening balance and the cash totals (rows
+  31-35). Expense rows are checked like sales rows, plus E110 (amount zero
+  or negative) and E111 (date outside the data period); rejected ones go to
+  Rejected Rows and make `validate` exit 3. Without expenses or an opening
+  balance the cells say `not available` with the reason (as on the UCI
+  data).
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
@@ -61,6 +72,10 @@ All notable changes to this project are listed here.
   growth and the period start and end; data quality moved to row 33;
   `reconcile` compares 26 cells per month and 24 on the Dashboard (686 on the
   UCI extract).
+- The Dashboard data-quality block starts at row 38 (was 33) to make room for
+  the cash rows; `reconcile` compares 31 cells per month and 29 on the
+  Dashboard (816 on the UCI extract). `validate` also takes `--period-start`
+  and `--period-end`, which the expense date check needs.
 
 ## [0.1.0] - 2026-12-04
 

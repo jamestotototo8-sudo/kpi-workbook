@@ -26,7 +26,7 @@ own tests; numbers go into the README only after the code has produced them.
 6. **Year-over-year growth and partial-month marking** (done: `monthly_coverage` view, Monthly columns X-AA, `--period-start` / `--period-end`)
    What: YoY revenue growth (same month last year) and a partial flag for the first and last month when the data does not cover the whole month (UCI ends 2011-12-09). Partial months are shown, labelled, and excluded from growth comparisons. Why: a 9-day December looks like a collapse. Done when: fixtures with partial first/last months and with under 12 months of history give the expected n/a and labels.
 
-7. **Expense template and simple cash view with running balance**
+7. **Expense template and simple cash view with running balance** (done: `expenses.py`, `monthly_cash` view, Monthly columns AB-AF, `--expenses`, `--opening-balance`)
    What: an optional Expenses sheet in the template (date, category, amount), an --opening-balance option, and SQL plus formulas for cash in, cash out and running balance by month; 'not available' with the reason when expenses or the opening balance are missing. Why: owners ask 'how much cash do we have', not only revenue. Done when: a synthetic, labelled fixture gives hand-checked balances and the validation rules cover expense rows.
 
 8. **Unusual-month flag rules with hand-checked series**

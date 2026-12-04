@@ -10,8 +10,10 @@ unmatched cancellations), `tests/fixtures/synthetic_partial_cost.csv`
 (7 lines where only some products have a unit cost) and
 `tests/fixtures/synthetic_repeat_customers.csv` (14 lines, 5 of them without a
 customer ID) and `tests/fixtures/synthetic_yoy_partial.csv` (15 lines, one a
-month from mid-January 2023 to 10 March 2024). The tests assert exactly
-these figures.
+month from mid-January 2023 to 10 March 2024), and for the cash view
+`tests/fixtures/synthetic_cash_sales.csv` (7 lines, January to March 2024)
+with `tests/fixtures/synthetic_cash_expenses.csv` (13 expense rows, 7 of them
+broken on purpose). The tests assert exactly these figures.
 
 ## 1. The input: one row per invoice line
 
@@ -52,8 +54,16 @@ rejected, and the program stops if that does not add up.
 | E107 | negative price or cost | returns are recorded as negative quantity, not negative price |
 | E108 | exact duplicate of an earlier line | a copied row would double-count revenue |
 | E109 | cancellation order with a positive quantity | a cancellation must take money off, not add it |
+| E110 | expense amount zero or negative (Expenses sheet) | an expense is money paid out; a refund typed as -5.00 would quietly add cash |
+| E111 | expense date outside the data period (Expenses sheet) | the cash view has no month to put it in |
 | W201 | customer_id blank (warning only) | the line still counts as revenue, but not for repeat customers |
 | W202 | unit_cost blank on a product line, in a file that has a unit_cost column (warning only) | the line still counts as revenue, but is left out of gross margin |
+
+Rows of the optional Expenses sheet (section 9) are checked the same way:
+a blank date, category or amount is E101, an unreadable date E102, an amount
+that is not a number E104, a row identical to an earlier one E108, plus E110
+and E111 above. Expense rows read = accepted + rejected too, and rejected
+expense rows are listed on the same Rejected Rows sheet.
 
 On the committed UCI extract (18,969 real lines) the tool accepts 18,323 lines
 and rejects 646: 133 zero-price lines (E106) and 513 exact duplicates (E108).
@@ -425,7 +435,86 @@ for the **latest full month**, here February 2024: +66.7% month over month,
 On the six-month example of section 5 there is no month 12 months earlier, so
 every year-over-year cell is `n/a`.
 
-## 9. Computed twice: SQL and spreadsheet formulas
+## 9. Cash in, cash out and the running balance
+
+**Why it matters.** An owner asks "how much cash do we have?", and revenue
+does not answer it: rent and stock are paid whatever was sold. The cash view
+is a simple month-by-month picture, not a set of accounts.
+
+**What it needs.** Two inputs that a sales export does not contain:
+
+- an **Expenses sheet** with one row per payment: `date`, `category` (your
+  own words: rent, stock, wages), `amount` (positive, money paid out) and an
+  optional `description`. It is a sheet named `Expenses` in the .xlsx
+  template (`kpi-workbook template` writes it empty), or a separate file
+  given with `--expenses`;
+- the **opening balance**: the cash in the bank at the start of the period,
+  given with `--opening-balance 500`.
+
+**The definitions**, per month:
+
+- cash in = net revenue of the month. Sales are taken as paid in the month
+  of the order, because the file says nothing about credit terms. Refunds
+  of returns lower it. Fee and test lines are not counted, as they are not
+  in net revenue; a real bank charge belongs on the Expenses sheet.
+- cash out = the expense amounts dated in the month.
+- net cash flow = cash in - cash out.
+- opening balance = the stated opening balance in the first month, then the
+  closing balance of the month before.
+- closing balance = opening balance + net cash flow.
+
+**Not available, with the reason.** Cash in can always be shown. Without
+expense data, cash out, net cash flow and both balances read
+`not available: no expense data`; with expenses but no opening balance, the
+two balances read `not available: no opening balance` (cash out and net
+cash flow are still shown). With neither, the balances read
+`not available: no expense data or opening balance`. A balance of 0 would be
+a claim, and the tool cannot make it. The UCI file has no expenses, so on
+it only cash in (equal to net revenue, 420,442.17) is shown.
+
+**An expense must fall inside the data period** (E111). The sample's first
+sale is on 5 January, so rent paid on 1 January is outside the period taken
+from the sales. If the files cover the whole of January, say so with
+`--period-start 2024-01-01`; the tool does not stretch the period to fit the
+expenses, because that would change which sales months count as partial.
+
+**Worked example**, `synthetic_cash_sales.csv` with
+`synthetic_cash_expenses.csv`, the period stated as 1 January to 31 March
+2024 and an opening balance of 500:
+
+    kpi-workbook build tests/fixtures/synthetic_cash_sales.csv --expenses tests/fixtures/synthetic_cash_expenses.csv --period-start 2024-01-01 --period-end 2024-03-31 --opening-balance 500 -o out/cash.xlsx
+
+Sales: January 10 x 20 + 5 x 20 - 1 x 20 (a return) = 280; February
+4 x 25 + 5 postage = 105; March 15 x 20 = 300 (a -2.50 bank charge is a fee
+line and not in cash in). Expenses: January rent 150 + stock 80 = 230;
+February rent 150 + wages 60 = 210; March rent 150 + stock 45.50 = 195.50.
+
+| month | cash in | cash out | net cash flow | opening balance | closing balance |
+|---|---|---|---|---|---|
+| 2024-01 | 280.00 | 230.00 | 280 - 230 = 50.00 | 500.00 | 500 + 50 = 550.00 |
+| 2024-02 | 105.00 | 210.00 | 105 - 210 = -105.00 | 550.00 | 550 - 105 = 445.00 |
+| 2024-03 | 300.00 | 195.50 | 300 - 195.50 = 104.50 | 445.00 | 445 + 104.50 = 549.50 |
+| total | 685.00 | 635.50 | 49.50 | | 549.50 |
+
+Check: 500 + 49.50 = 549.50. February spent more than it took in, and the
+balance shows it even though February's revenue was positive.
+
+Seven expense rows are rejected and listed: `2024-02-30` (E102, no such
+day), a blank category (E101), `£12.00` (E104), `0` and `-5.00` (E110), a
+second identical March rent row (E108) and rent dated 2 April (E111, after
+the period).
+
+**In the workbook**, the Expenses sheet holds the accepted rows with their
+month. Monthly columns AB to AF are formulas: cash in `=H` (net revenue),
+cash out `=SUMIFS(Expenses amount, Expenses month, this month)`, net cash
+flow `=cash in - cash out`, the first opening balance `=Dashboard!B31` (the
+stated balance, so changing that one cell updates every balance), each later
+opening balance `=` the closing balance one row up, and closing balance
+`=opening + net cash flow`. The Dashboard shows the stated opening balance,
+total cash in, cash out, net cash flow and the closing balance at the end of
+the period (the last Monthly row).
+
+## 10. Computed twice: SQL and spreadsheet formulas
 
 The tool calculates each KPI in SQL (an in-memory SQLite database) and also
 writes the workbook so that Excel or Google Sheets calculates it again with
@@ -470,6 +559,7 @@ ordinary formulas:
   `=IF(days covered<days in month,"partial","full")`.
 - **Line Types**: lines `=COUNTIF(line_type, this type)` and amount
   `=SUMIFS(amount, line_type, this type)`.
+- **Monthly, cash**: see section 9.
 - **Dashboard**: totals add up the Monthly sheet. The latest full month, its
   month-over-month and its year-over-year growth are read from the last
   Monthly row whose status is `full`. Overall customers =
@@ -485,16 +575,17 @@ tool holds formulas but no results, so the check first opens it in LibreOffice
 without a window, recalculates everything and saves a calculated copy. Then it
 reads each KPI cell and compares it with the SQL number:
 
-- Monthly: 26 cells per month (gross sales, returns, product revenue,
+- Monthly: 31 cells per month (gross sales, returns, product revenue,
   postage, discounts, adjustments, net revenue, orders, AOV, growth, fees,
   test lines, revenue with unit cost, cost of goods, gross margin, margin %,
   cost coverage, customers, repeat customers, repeat rate, net revenue
   without customer ID, its share, year-over-year growth, days in month, days
-  covered, status). The example has 6 months, so 156 cells.
-- Dashboard: 24 cells: the same KPIs for the whole period, and the latest
-  full month with its two growth figures.
+  covered, status, cash in, cash out, net cash flow, opening and closing
+  balance). The example has 6 months, so 186 cells.
+- Dashboard: 29 cells: the same KPIs for the whole period, the latest
+  full month with its two growth figures, and the five cash cells.
 - Line Types: lines and amount for each of the 6 types, 12 cells.
-  In total 156 + 24 + 12 = 192 cells.
+  In total 186 + 29 + 12 = 227 cells.
 - Two numbers match when they differ by at most 0.005, half a penny. Adding
   thousands of amounts with decimals can leave tiny rounding differences such
   as 0.000000000003; those are not real disagreements. A difference of one
@@ -504,32 +595,40 @@ reads each KPI cell and compares it with the SQL number:
   and the workbook shows 0, that is a mismatch: the formula would be hiding
   a missing value. Without cost data the margin cells must say
   `not available: no cost data`; a bare `n/a` or a 0 there is a mismatch.
+  In the same way a cash cell that cannot be calculated must give its own
+  reason (no expense data, no opening balance, or both).
 - Every cell of every sheet is also checked for spreadsheet errors: `#REF!`
   (a formula points at a cell that does not exist), `#DIV/0!` (division by
   zero) and `#VALUE!` (arithmetic on text).
 
-In the example, January's gross sales cell calculates to 65.50 and SQL says
-65.50; AOV 65.50 / 3 = 21.83 in both; May's growth is `n/a` in both;
-January's gross margin is 24.50 in both; the overall repeat rate is 50% in
-both. All 192 cells match and no error cells are found. On the line-type
-example all 88 cells match (2 months x 26 + 24 + 12), so each line landed in
-the same column in SQL and in the workbook. On the partly costed example all
-114 match (3 x 26 + 24 + 12), on the repeat-customer example all 140
-(4 x 26 + 24 + 12), on the partial-month example all 426 (15 x 26 + 24 + 12).
-On the UCI extract all 686 cells match (25 months x 26 + 24 + 12), the 130
-margin cells among them each reading `not available: no cost data`. If any
-cell differs, the command lists it and ends with exit code 4, so CI fails.
+Before the cash view was added, the comparison covered 26 cells per month and
+24 on the Dashboard. Measured then with LibreOffice: in the example,
+January's gross sales cell calculated to 65.50 and SQL said 65.50; AOV
+65.50 / 3 = 21.83 in both; May's growth `n/a` in both; January's gross
+margin 24.50 in both; the overall repeat rate 50% in both. All 192 cells
+matched with no error cells; on the line-type example all 88, on the partly
+costed example all 114, on the repeat-customer example all 140, on the
+partial-month example all 426, and on the UCI extract all 686, the 130
+margin cells among them each reading `not available: no cost data`.
 
-## 10. Safety of text cells
+With the cash cells the same files give 227, 103, 134, 165 and 506 cells,
+the UCI extract 816 (25 months x 31 + 29 + 12), and the cash example 134
+(3 x 31 + 29 + 12). The tests assert that every one of them matches after
+recalculation; CI runs those tests with LibreOffice installed. On the UCI
+extract the 104 cash cells other than cash in (4 per month and 4 on the
+Dashboard) each give the reason. If any cell
+differs, the command lists it and ends with exit code 4, so CI fails.
+
+## 11. Safety of text cells
 
 A cell that starts with `=`, `+`, `-` or `@` would normally be read by Excel as
 a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
-## 11. What the tool does not do yet
+## 12. What the tool does not do yet
 
-The cash view, charts, unusual-month flags
+Charts, unusual-month flags
 and the test of the flag rules on Census data are planned in
 `docs/ROADMAP.md`. They are not in this version, and no result for them is
 claimed.
