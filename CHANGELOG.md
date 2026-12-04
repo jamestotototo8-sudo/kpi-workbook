@@ -27,6 +27,13 @@ All notable changes to this project are listed here.
   Product lines without a cost are left out and get warning W202; coverage
   states the share of gross sales the margin covers. Without any cost data the
   cells read `not available: no cost data` (as on the UCI data).
+- Repeat-customer rate with the revenue that has no customer ID beside it:
+  customers, repeat customers, repeat rate, net revenue without customer ID
+  and its share, per month (Monthly columns S-W, as formulas over six new
+  Clean Data columns) and overall (Dashboard rows 22-26), computed in SQL and
+  reconciled; `build` prints them. The first month's rate is `n/a`. UCI
+  extract: 585 customers, 89 repeat (15.2%), 10.0% of net revenue without a
+  customer ID; full year sheets 63.4% and 62.2%.
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
@@ -35,7 +42,8 @@ All notable changes to this project are listed here.
 - The Monthly and Dashboard columns moved to make room for the new KPIs; the
   Clean Data sheet has a new `line_type` column.
 - The Dashboard data-quality block starts at row 24 (was 19) to make room for
-  the five margin rows; `reconcile` now compares 17 KPI cells per month.
+  the five margin rows, then at row 29 (was 24) for the five customer rows;
+  `reconcile` now compares 22 KPI cells per month (584 on the UCI extract).
 
 ## [0.1.0] - 2026-12-04
 

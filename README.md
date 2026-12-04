@@ -7,10 +7,11 @@ silently dropped: each one is listed with its row, column, reason and fix.
 Status: version 0.1.0, the foundation. Revenue (split into products, postage,
 discounts and adjustments, with fees and test lines kept out), orders, average
 order value and month-over-month growth work end to end, cancellations without a
-matching sale are listed, gross margin is shown when unit cost is supplied, and
-the workbook formulas are checked against SQL after recalculation in
-LibreOffice. Repeat customers, the cash view, charts and unusual-month flags are
-planned in `docs/ROADMAP.md`.
+matching sale are listed, gross margin is shown when unit cost is supplied, the
+repeat-customer rate is shown with the share of revenue that has no customer
+ID, and the workbook formulas are checked against SQL after recalculation in
+LibreOffice. The cash view, year-over-year growth, charts and unusual-month
+flags are planned in `docs/ROADMAP.md`.
 
 ## Problem
 
@@ -51,17 +52,25 @@ revenue number nobody can trace back to the lines it came from.
    coverage, the share of gross sales that has a cost, is shown beside the
    margin. A file with no unit cost at all shows
    `not available: no cost data` instead of a number.
-7. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
+7. **Repeat customers, with the revenue nobody can be named for.** A customer
+   counts in a month when they bought at least one product (returns alone do
+   not count). A repeat customer also bought in an earlier month of the file;
+   overall, a repeat customer bought in two or more different months. Lines
+   with a blank customer_id (warning W201) cannot be counted at all, so the
+   net revenue on them, and its share of net revenue, is written beside the
+   rate. The first month of a file has no earlier month, so its rate is `n/a`.
+8. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet (filtered by
    month and line type), and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
-8. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
+9. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
    other error cells on every sheet.
-9. **Undefined is not zero.** AOV with no orders, growth after a month with
-   zero or negative revenue, and margin % in a month without costed revenue,
-   are shown as `n/a`, never as 0.
+10. **Undefined is not zero.** AOV with no orders, growth after a month with
+   zero or negative revenue, margin % in a month without costed revenue, and
+   the repeat rate in the first month or a month without customers, are shown
+   as `n/a`, never as 0.
 
 Each rule and KPI is explained with a worked example in
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
@@ -96,7 +105,7 @@ flowchart LR
 | `line_types.py` | the product_id code table: product, postage, discount, adjustment, fee or test, and why |
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
-| `kpi_sql.py` | load lines into SQLite; monthly KPIs, gross margin, totals and line-type totals as SQL views |
+| `kpi_sql.py` | load lines into SQLite; monthly KPIs, gross margin, repeat customers, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
@@ -135,6 +144,9 @@ online giftware retailer, 2009-12 to 2011-12; about 1 in 50 invoices, see
 | matched to an earlier sale / partly / unmatched | 21 / 1 / 317 |
 | value without a matching sale (GBP) | -6,642.62 |
 | gross margin | not available: no cost data |
+| customers with a sale / repeat customers | 585 / 89 |
+| repeat-customer rate | 15.2% |
+| net revenue without a customer ID (GBP, share of net revenue) | 42,006.56 (10.0%) |
 
 What the line types changed, measured on the same extract before and after:
 net revenue went from 420,300.15 to 420,442.17 (+142.02: the -164.52 of bank
@@ -157,6 +169,29 @@ where one product has no cost, `build` prints
 `gross margin: 16.00  margin %: 40.0%  cost of goods: 24.00  revenue with unit cost: 40.00  cost coverage: 55.6%`.
 No finding is drawn from that file; it is worked through by hand in
 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
+### Repeat customers: the extract against the full file
+
+The 15.2% repeat rate of the extract is low because of the sampling, not the
+shop: the extract keeps about 1 invoice in 50, so a customer's other invoices
+are mostly not in it. Built from each full year sheet (in `data/raw/`, not
+committed):
+
+    kpi-workbook build data/raw/online_retail_II.xlsx --mapping uci --sheet "Year 2009-2010" -o out/full_2009-2010.xlsx --max-messages 0
+    kpi-workbook build data/raw/online_retail_II.xlsx --mapping uci --sheet "Year 2010-2011" -o out/full_2010-2011.xlsx --max-messages 0
+
+| input | customers with a sale | repeat customers | repeat-customer rate | net revenue without customer ID (GBP) | share of net revenue |
+|---|---|---|---|---|---|
+| committed extract, 25 months | 585 | 89 | 15.2% | 42,006.56 | 10.0% |
+| Year 2009-2010, 13 months | 4,285 | 2,715 | 63.4% | 1,394,908.50 | 14.4% |
+| Year 2010-2011, 13 months | 4,334 | 2,695 | 62.2% | 1,698,472.79 | 17.0% |
+
+So on the real year sheets about 6 in 10 identified customers bought in more
+than one month, but 14% to 17% of net revenue sits on lines without a
+customer ID and is outside that rate. Each build took about 86 seconds.
+In single months of the extract the share without a customer ID runs from
+-6.9% to 59.2%: a negative share comes from manual credit lines without a
+customer ID in a month with little other anonymous revenue.
 
 ### Cancellations without a matching sale on the full UCI file
 
@@ -190,16 +225,18 @@ of each line type, with SQL:
 
 | input | KPI cells compared | matched (tolerance 0.005) | error cells |
 |---|---|---|---|
-| UCI extract, 25 months | 454 | 454 | 0 |
-| synthetic fixture, 6 months | 131 | 131 | 0 |
-| synthetic line-type fixture, 2 months | 63 | 63 | 0 |
-| synthetic partly costed fixture, 3 months | 80 | 80 | 0 |
+| UCI extract, 25 months | 584 | 584 | 0 |
+| synthetic fixture, 6 months | 166 | 166 | 0 |
+| synthetic line-type fixture, 2 months | 78 | 78 | 0 |
+| synthetic partly costed fixture, 3 months | 100 | 100 | 0 |
+| synthetic repeat-customer fixture, 4 months | 122 | 122 | 0 |
 
-A month has 17 KPI cells (gross sales, returns, product revenue, postage,
+A month has 22 KPI cells (gross sales, returns, product revenue, postage,
 discounts, adjustments, net revenue, orders, AOV, growth, fees, test lines,
-revenue with unit cost, cost of goods, gross margin, margin %, cost coverage),
-the Dashboard has 17 more and the Line Types sheet 6 x 2 (lines, amount), so
-25 x 17 + 17 + 12 = 454. Recalculation took 1.5 seconds. `n/a`
+revenue with unit cost, cost of goods, gross margin, margin %, cost coverage,
+customers, repeat customers, repeat rate, net revenue without customer ID and
+its share), the Dashboard has 22 more and the Line Types sheet 6 x 2 (lines,
+amount), so 25 x 22 + 22 + 12 = 584. Recalculation took 1.6 seconds. `n/a`
 cells count as matched only when SQL also has no value, and without cost data
 the margin cells must read `not available: no cost data`. The fixture rows
 come from `kpi-workbook reconcile tests/fixtures/<file>.csv`. CI runs the same
@@ -210,14 +247,15 @@ macOS on Apple silicon; full output in `benchmarks/results.json`):
 
 | stage | median seconds |
 |---|---|
-| read CSV | 0.023 |
-| validate and clean | 0.163 |
-| SQL KPIs | 0.088 |
-| write workbook (with the cancellation check) | 1.384 |
-| total | 1.664 |
+| read CSV | 0.022 |
+| validate and clean | 0.157 |
+| SQL KPIs | 0.203 |
+| write workbook (with the cancellation check) | 2.038 |
+| total | 2.420 |
 
-That is about 11,400 lines per second for the whole pipeline; writing the
-.xlsx takes most of the time.
+That is about 7,800 lines per second for the whole pipeline; writing the
+.xlsx takes most of the time. The customer views and the six customer columns
+on Clean Data made the run about 0.75 seconds slower than before (1.664).
 
 ## How to run
 
@@ -245,9 +283,14 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 ## Limitations
 
-- Only revenue, orders, AOV, month-over-month growth and gross margin exist so
-  far. Repeat-customer rate, the cash view, charts and flags are not built
-  yet, and no result is claimed for them.
+- Only revenue, orders, AOV, month-over-month growth, gross margin and the
+  repeat-customer rate exist so far. The cash view, year-over-year growth,
+  charts and flags are not built yet, and no result is claimed for them.
+- "Repeat" means repeat within the file. A customer who last bought the day
+  before the file starts counts as new, so early months understate the rate,
+  and a sampled extract understates it a lot (15.2% against about 62% on the
+  full year sheets). Customers are told apart by customer_id only: one person
+  with two IDs counts twice, and a guest checkout with no ID is not counted.
 - Gross margin uses the unit cost as given on each line; the tool does not
   know whether it is purchase price, average or standard cost. Margin is on
   product lines only: postage income counts in net revenue but its cost is

@@ -32,6 +32,8 @@ def test_build_end_to_end_on_csv_and_xlsx_gives_same_workbook(tmp_path, capsys):
     assert "months: 6  net revenue: 190.00  orders: 10  AOV: 23.50" in out
     assert ("gross margin: 80.00  margin %: 42.1%  cost of goods: 110.00  "
             "revenue with unit cost: 190.00  cost coverage: 100.0%") in out
+    assert ("customers: 4  repeat customers: 2  repeat rate: 50.0%  "
+            "net revenue without customer ID: 15.50 (8.2%)") in out
 
     wb = Workbook()
     for line in src.read_text().splitlines():
@@ -51,6 +53,8 @@ def test_build_on_committed_real_sample(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "rows read: 18969  accepted: 18323  rejected: 646" in out
     assert "months: 25  net revenue: 420,442.17  orders: 770  AOV: 550.74" in out
+    assert ("customers: 585  repeat customers: 89  repeat rate: 15.2%  "
+            "net revenue without customer ID: 42,006.56 (10.0%)") in out
     # non-product lines of the real extract, by line type
     assert "postage    lines:     88  amount:     9,153.25" in out
     assert "fee        lines:      4  amount:      -164.52" in out

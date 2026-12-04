@@ -29,6 +29,22 @@ for lines without one:
 When no product line in the file has a unit cost, all five are not available
 (NULL): there is no cost data, and a margin of 100% would be false.
 
+Repeat customers count only lines with a customer_id; the revenue without one
+is stated beside them, because a repeat rate says nothing about it:
+- customers       = distinct customer_ids with at least one sold product line
+                    (quantity > 0) in the month; a customer who only returned
+                    goods is not counted
+- repeat customers = those customers who also bought in an earlier month of
+                    the file
+- repeat rate     = repeat customers / customers; not available in the first
+                    month of the file (there is no earlier month to look in)
+                    and in a month without customers
+- net revenue without customer ID = net revenue on lines with no customer_id
+- share without customer ID = that / net revenue; not available when net
+                    revenue is zero or negative
+Overall: customers = distinct customer_ids with a sale anywhere in the file,
+repeat customers = those who bought in two or more different months.
+
 Every calendar month between the first and last order appears, with zeros for
 months that have no lines, so growth is always measured against the month
 actually before it.
@@ -99,7 +115,10 @@ SELECT s.month,
        COALESCE(SUM(CASE WHEN l.line_type = 'product' AND l.unit_cost IS NOT NULL
                           AND l.quantity > 0 THEN l.amount END), 0)     AS sales_with_cost,
        COALESCE(SUM(CASE WHEN l.line_type = 'product' AND l.unit_cost IS NOT NULL
-                         THEN l.quantity * l.unit_cost END), 0)         AS cost_of_goods
+                         THEN l.quantity * l.unit_cost END), 0)         AS cost_of_goods,
+       COALESCE(SUM(CASE WHEN l.customer_id IS NULL AND l.line_type IN
+                             (SELECT line_type FROM line_type_names WHERE in_revenue = 1)
+                         THEN l.amount END), 0)                         AS revenue_no_customer
 FROM month_spine s LEFT JOIN sales_lines l ON l.month = s.month
 GROUP BY s.month;
 
@@ -143,6 +162,45 @@ SELECT CASE WHEN c.has_cost THEN SUM(b.revenue_with_cost) END          AS revenu
             THEN SUM(b.sales_with_cost) / SUM(b.gross_sales) END        AS cost_coverage
 FROM monthly_base b CROSS JOIN cost_data c;
 
+-- one row per customer and month with at least one sold product line
+CREATE VIEW customer_months AS
+SELECT DISTINCT customer_id, month FROM sales_lines
+WHERE line_type = 'product' AND quantity > 0 AND customer_id IS NOT NULL;
+
+CREATE VIEW customer_span AS
+SELECT customer_id, MIN(month) AS first_month, MAX(month) AS last_month
+FROM customer_months GROUP BY customer_id;
+
+CREATE VIEW monthly_customers AS
+SELECT s.month,
+       COUNT(c.customer_id)                                             AS customers,
+       COUNT(CASE WHEN f.first_month < s.month THEN 1 END)              AS repeat_customers
+FROM month_spine s
+LEFT JOIN customer_months c ON c.month = s.month
+LEFT JOIN customer_span f ON f.customer_id = c.customer_id
+GROUP BY s.month;
+
+CREATE VIEW monthly_repeat AS
+SELECT c.month, c.customers, c.repeat_customers,
+       CASE WHEN c.month > (SELECT MIN(month) FROM month_spine) AND c.customers > 0
+            THEN CAST(c.repeat_customers AS REAL) / c.customers END     AS repeat_rate,
+       b.revenue_no_customer,
+       CASE WHEN b.net_revenue > 0 THEN b.revenue_no_customer / b.net_revenue END
+                                                                        AS no_customer_share
+FROM monthly_customers c JOIN monthly_base b ON b.month = c.month;
+
+CREATE VIEW totals_repeat AS
+SELECT (SELECT COUNT(*) FROM customer_span)                             AS customers,
+       (SELECT COUNT(*) FROM customer_span WHERE last_month > first_month)
+                                                                        AS repeat_customers,
+       (SELECT CASE WHEN COUNT(*) > 0
+                    THEN CAST(SUM(last_month > first_month) AS REAL) / COUNT(*) END
+        FROM customer_span)                                             AS repeat_rate,
+       (SELECT COALESCE(SUM(revenue_no_customer), 0) FROM monthly_base) AS revenue_no_customer,
+       (SELECT CASE WHEN SUM(net_revenue) > 0
+                    THEN SUM(revenue_no_customer) / SUM(net_revenue) END
+        FROM monthly_base)                                              AS no_customer_share;
+
 CREATE VIEW totals AS
 SELECT SUM(gross_sales) AS gross_sales, SUM(returns) AS returns,
        SUM(product_revenue) AS product_revenue, SUM(postage) AS postage,
@@ -183,6 +241,12 @@ class MonthKpi:
     gross_margin: float | None = None
     margin_pct: float | None = None
     cost_coverage: float | None = None
+    # repeat customers; None means not available (see the module notes)
+    customers: int = 0
+    repeat_customers: int = 0
+    repeat_rate: float | None = None
+    revenue_no_customer: float = 0.0
+    no_customer_share: float | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +267,11 @@ class Totals:
     gross_margin: float | None = None
     margin_pct: float | None = None
     cost_coverage: float | None = None
+    customers: int = 0
+    repeat_customers: int = 0
+    repeat_rate: float | None = None
+    revenue_no_customer: float = 0.0
+    no_customer_share: float | None = None
 
 
 @dataclass(frozen=True)
@@ -229,21 +298,28 @@ def load(lines: Iterable[SaleLine]) -> sqlite3.Connection:
 
 
 MARGIN_FIELDS = "revenue_with_cost, cost_of_goods, gross_margin, margin_pct, cost_coverage"
-MONTH_FIELDS = ("k.month, gross_sales, returns, product_revenue, postage, discounts, "
-                "adjustments, net_revenue, orders, lines, aov, mom_growth, fees_excluded, "
-                "test_excluded, " + MARGIN_FIELDS)
-TOTAL_FIELDS = ("gross_sales, returns, product_revenue, postage, discounts, adjustments, "
-                "net_revenue, orders, aov, fees_excluded, test_excluded, " + MARGIN_FIELDS)
+REPEAT_FIELDS = ("r.customers, r.repeat_customers, r.repeat_rate, r.revenue_no_customer, "
+                 "r.no_customer_share")
+MONTH_FIELDS = ("k.month, k.gross_sales, k.returns, k.product_revenue, k.postage, "
+                "k.discounts, k.adjustments, k.net_revenue, k.orders, k.lines, k.aov, "
+                "k.mom_growth, k.fees_excluded, k.test_excluded, " + MARGIN_FIELDS + ", "
+                + REPEAT_FIELDS)
+TOTAL_FIELDS = ("t.gross_sales, t.returns, t.product_revenue, t.postage, t.discounts, "
+                "t.adjustments, t.net_revenue, t.orders, t.aov, t.fees_excluded, "
+                "t.test_excluded, " + MARGIN_FIELDS + ", " + REPEAT_FIELDS)
 
 
 def monthly(con: sqlite3.Connection) -> list[MonthKpi]:
     rows = con.execute(f"SELECT {MONTH_FIELDS} FROM monthly_kpis k "
-                       "JOIN monthly_margin USING (month) ORDER BY k.month").fetchall()
+                       "JOIN monthly_margin USING (month) "
+                       "JOIN monthly_repeat r ON r.month = k.month "
+                       "ORDER BY k.month").fetchall()
     return [MonthKpi(*r) for r in rows]
 
 
 def totals(con: sqlite3.Connection) -> Totals:
-    row = con.execute(f"SELECT {TOTAL_FIELDS} FROM totals CROSS JOIN totals_margin").fetchone()
+    row = con.execute(f"SELECT {TOTAL_FIELDS} FROM totals t CROSS JOIN totals_margin "
+                      "CROSS JOIN totals_repeat r").fetchone()
     if row[0] is None:
         return Totals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, None, 0.0, 0.0)
     return Totals(*row)

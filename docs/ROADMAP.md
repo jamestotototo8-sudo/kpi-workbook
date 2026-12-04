@@ -20,7 +20,7 @@ own tests; numbers go into the README only after the code has produced them.
 4. **Gross margin and margin percentage when unit cost is supplied** (done: `monthly_margin` view, Monthly columns N-R, warning W202)
    What: SQL view and workbook formulas for cost of goods, gross margin and margin % per month; 'not available: no cost data' when the column is missing, and the share of revenue with cost when it is partly filled. Why: margin is a core KPI but must never be estimated. Done when: the synthetic fixture's hand-calculated margin matches in SQL and formulas, and the UCI build shows the not-available reason.
 
-5. **Repeat-customer rate with the share of revenue lacking a customer ID**
+5. **Repeat-customer rate with the share of revenue lacking a customer ID** (done: `monthly_repeat` view, Monthly columns S-W, Dashboard rows 22-26)
    What: per month and overall, the share of identified customers who ordered in an earlier month, plus the share of net revenue on lines without customer_id written beside it. Why: repeat rate alone hides how much revenue cannot be attributed to a customer. Done when: hand-checked fixture values pass, workbook formulas exist, and the UCI value is measured.
 
 6. **Year-over-year growth and partial-month marking**
