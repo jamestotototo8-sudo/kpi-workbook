@@ -1,0 +1,54 @@
+from pathlib import Path
+
+from openpyxl import Workbook, load_workbook
+
+from kpi_workbook.cli import main
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures"
+SAMPLE = ROOT / "data" / "sample" / "online_retail_ii_sample.csv"
+
+
+def test_template_command_writes_file(tmp_path, capsys):
+    assert main(["template", str(tmp_path / "t.xlsx")]) == 0
+    assert (tmp_path / "t.xlsx").exists()
+
+
+def test_validate_exit_codes(tmp_path, capsys):
+    assert main(["validate", str(FIXTURES / "synthetic_kpi_lines.csv")]) == 0
+    assert main(["validate", str(FIXTURES / "synthetic_bad_rows.csv")]) == 3
+    out = capsys.readouterr().out
+    assert "rows read: 13  accepted: 4  rejected: 9" in out
+    assert "synthetic_bad_rows.csv row 5, column order_date: E102" in out
+    # the UCI headers are not template headers, so without --mapping the file is unusable
+    assert main(["validate", str(SAMPLE)]) == 2
+    assert "E001" in capsys.readouterr().out
+
+
+def test_build_end_to_end_on_csv_and_xlsx_gives_same_workbook(tmp_path, capsys):
+    src = FIXTURES / "synthetic_kpi_lines.csv"
+    assert main(["build", str(src), "-o", str(tmp_path / "a.xlsx")]) == 0
+    out = capsys.readouterr().out
+    assert "months: 6  net revenue: 190.00  orders: 10  AOV: 23.50" in out
+
+    wb = Workbook()
+    for line in src.read_text().splitlines():
+        wb.active.append(line.split(","))
+    wb.save(tmp_path / "same.xlsx")
+    assert main(["build", str(tmp_path / "same.xlsx"), "-o", str(tmp_path / "b.xlsx")]) == 0
+    assert "months: 6  net revenue: 190.00  orders: 10  AOV: 23.50" in capsys.readouterr().out
+
+    a, b = load_workbook(tmp_path / "a.xlsx"), load_workbook(tmp_path / "b.xlsx")
+    for name in ("Monthly", "Clean Data"):
+        assert list(a[name].values) == list(b[name].values)
+
+
+def test_build_on_committed_real_sample(tmp_path, capsys):
+    out_path = tmp_path / "uci.xlsx"
+    assert main(["build", str(SAMPLE), "--mapping", "uci", "-o", str(out_path)]) == 0
+    out = capsys.readouterr().out
+    assert "rows read: 18969  accepted: 18323  rejected: 646" in out
+    assert "months: 25" in out
+    wb = load_workbook(out_path, read_only=True)
+    assert wb["Monthly"].max_row == 26  # 2009-12 .. 2011-12
+    assert wb["Clean Data"].max_row == 18324
