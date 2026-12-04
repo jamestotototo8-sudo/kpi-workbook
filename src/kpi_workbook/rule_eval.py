@@ -194,7 +194,7 @@ def report(all_series: list[Series], shock_months: tuple[str, ...] = SHOCK_MONTH
         lines.append(row)
     lines += ["", "Flags by year, all series together (years without a flag left out):", ""]
     for rule in RULES:
-        lines.append(f"{RULE_NAMES[rule]}: " + ", ".join(
+        lines.append(f"- {RULE_NAMES[rule]}: " + ", ".join(
             f"{y} {n}" for y, n in flags_by_year([res[rule] for res in results]).items()))
     if not per_series:
         return "\n".join(lines)

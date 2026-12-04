@@ -132,7 +132,7 @@ def test_read_series_and_cli_report(tmp_path, capsys):
     assert "| year over year, 25% | 72 | 2 | 2.8 | 0 (0.0%) | 2 of 2 | 0 of 2 |" in out
     assert "| median/MAD on YoY change, 3.5 | 60 | 2 | 3.3 | 0 (0.0%) | 2 of 2 | 0 of 2 |" in out
     assert "| A made-up shop | 19.1 | 77.8% | Jan, Dec | yes | yes |" in out
-    assert "month over month, 25%: 2021 2, 2022 4, 2023 4, 2024 8" in out
+    assert "- month over month, 25%: 2021 2, 2022 4, 2023 4, 2024 8" in out
 
 
 def test_blank_value_stops_the_run(tmp_path):
