@@ -2,7 +2,10 @@
 
 Sheets:
 - Dashboard     headline KPIs (formulas over Monthly) and data-quality counts
-- Monthly       one row per calendar month; every KPI column is a formula
+- Monthly       one row per calendar month; every KPI column is a formula,
+                including the days of the month the data period covers and
+                whether the month is full or partial (from the period dates on
+                the Dashboard). Growth is n/a when either month is partial.
 - Line Types    each line type, whether it counts in revenue and why, its
                 product_id codes, and its lines and amount (formulas)
 - Clean Data    the accepted lines with their line type; amount is a formula
@@ -36,7 +39,7 @@ from openpyxl.utils import get_column_letter
 from .cancellations import (MATCHED, NO_CUSTOMER, PARTLY, UNMATCHED, CancellationReport,
                             match_cancellations)
 from .clean import CleanResult, record_as_text
-from .kpi_sql import MonthKpi
+from .kpi_sql import MonthKpi, Period, data_period
 from .line_types import LINE_TYPES, PRODUCT
 
 EXCEL_MAX_ROWS = 1_048_576
@@ -46,7 +49,9 @@ HEADER_FONT = Font(bold=True, color="FFFFFF")
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 MONEY = "#,##0.00"
 PERCENT = "0.0%"
-QUALITY_ROW = 29  # Dashboard: KPIs in rows 5-26, data quality from row 29
+QUALITY_ROW = 33  # Dashboard: KPIs in rows 5-28, period 29-30, data quality from row 33
+PERIOD_START, PERIOD_END = "Dashboard!$B$29", "Dashboard!$B$30"
+PARTIAL_FILL = PatternFill("solid", fgColor="FCE4D6")
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
                  "product_id", "description", "line_type", "quantity", "unit_price",
@@ -60,7 +65,8 @@ MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postag
                    "fees_excluded", "test_excluded", "revenue_with_cost", "cost_of_goods",
                    "gross_margin", "margin_pct", "cost_coverage", "customers",
                    "repeat_customers", "repeat_rate", "revenue_no_customer",
-                   "no_customer_share"]
+                   "no_customer_share", "yoy_growth", "days_in_month", "days_covered",
+                   "month_status"]
 LINE_TYPE_HEADERS = ["line_type", "in_revenue", "product_id codes", "lines", "amount",
                      "why"]
 REJECTED_HEADERS = ["sheet", "row", "column", "code", "reason", "fix", "value"]
@@ -171,13 +177,32 @@ def _clean_ranges(last_clean_row: int, cost_data: bool = False) -> dict[str, str
     return {name: f"'Clean Data'!${col}$2:${col}${n}" for name, col in cols}
 
 
+def _month_start(r: int) -> str:
+    """Formula for the first day of the 'YYYY-MM' month in column A."""
+    return f"DATE(VALUE(LEFT(A{r},4)),VALUE(RIGHT(A{r},2)),1)"
+
+
+def _month_end(r: int) -> str:
+    """Formula for the last day of that month (the day before the next month's 1st)."""
+    return f"(DATE(VALUE(LEFT(A{r},4)),VALUE(RIGHT(A{r},2))+1,1)-1)"
+
+
+def _growth(r: int, back: int) -> str:
+    """Net revenue against the month `back` rows up; n/a if either month is
+    partial or the earlier month's net revenue is not above 0."""
+    p = r - back
+    return (f'=IF(OR(AA{r}<>"full",AA{p}<>"full",H{p}<=0),"{NOT_AVAILABLE}",'
+            f"H{r}/H{p}-1)")
+
+
 def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: bool) -> int:
     """Columns: A month, B gross sales, C returns, D product revenue, E postage,
     F discounts, G adjustments, H net revenue, I orders, J AOV, K growth,
     L fees (excluded), M test lines (excluded), N revenue with cost,
     O cost of goods, P gross margin, Q margin %, R cost coverage, S customers,
     T repeat customers, U repeat rate, V net revenue without customer ID,
-    W its share of net revenue.
+    W its share of net revenue, X year-over-year growth, Y days in month,
+    Z days the data period covers, AA 'full' or 'partial'.
 
     Without cost data N to R hold the text 'not available: no cost data'."""
     _header(ws, MONTHLY_HEADERS)
@@ -203,7 +228,7 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
         if r == 2:
             put_text(ws.cell(r, 11), NOT_AVAILABLE)
         else:
-            ws.cell(r, 11, f'=IF(H{r - 1}<=0,"{NOT_AVAILABLE}",H{r}/H{r - 1}-1)')
+            ws.cell(r, 11, _growth(r, 1))
         ws.cell(r, 12, total(r, "fee"))
         ws.cell(r, 13, total(r, "test"))
         if cost_data:
@@ -229,14 +254,26 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: b
             f'SUMIFS({rng["amount_no_customer"]},{rng["month"]},A{r},{rng["type"]},"{t}")'
             for t in in_revenue))
         ws.cell(r, 23, f'=IF(H{r}<=0,"{NOT_AVAILABLE}",V{r}/H{r})')
+        if r < 14:  # no month 12 rows up: under 12 months of history
+            put_text(ws.cell(r, 24), NOT_AVAILABLE)
+        else:
+            ws.cell(r, 24, _growth(r, 12))
+        ws.cell(r, 25, f"=DAY({_month_end(r)})")
+        # the period dates on the Dashboard, clipped to this month
+        ws.cell(r, 26, f"=MIN({_month_end(r)},{PERIOD_END})"
+                       f"-MAX({_month_start(r)},{PERIOD_START})+1")
+        ws.cell(r, 27, f'=IF(Z{r}<Y{r},"partial","full")')
+        if m.partial:
+            for c in (1, 27):
+                ws.cell(r, c).fill = PARTIAL_FILL
         for c in (2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16, 22):
             ws.cell(r, c).number_format = MONEY
-        for c in (11, 17, 18, 21, 23):
+        for c in (11, 17, 18, 21, 23, 24):
             ws.cell(r, c).number_format = PERCENT
-    for col, width in zip("ABCDEFGHIJKLMNOPQRSTUVW",
-                          (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14, 17, 14, 13, 11,
-                           13, 11, 17, 12, 20, 18)):
-        ws.column_dimensions[col].width = width
+    widths = (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14, 17, 14, 13, 11, 13, 11, 17,
+              12, 20, 18, 11, 13, 13, 13)
+    for i, width in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
     return len(months) + 1
 
 
@@ -299,9 +336,20 @@ def _write_cancellations(ws, report: CancellationReport) -> None:
         ws.column_dimensions[get_column_letter(i)].width = width
 
 
+def _latest_full(col: str, last_month_row: int) -> str:
+    """Column `col` of the last full month on Monthly. Only the first and the last
+    month can be partial, so it is the last month or the one before; n/a if
+    neither is full."""
+    lr = last_month_row
+    inner = f'"{NOT_AVAILABLE}"'
+    if lr >= 3:
+        inner = f'IF(Monthly!AA{lr - 1}="full",Monthly!{col}{lr - 1},"{NOT_AVAILABLE}")'
+    return f'=IF(Monthly!AA{lr}="full",Monthly!{col}{lr},{inner})'
+
+
 def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: str,
                      cancellations: CancellationReport, cost_data: bool,
-                     last_clean_row: int) -> None:
+                     last_clean_row: int, period: Period | None) -> None:
     ws["A1"] = "KPI workbook"
     ws["A1"].font = Font(bold=True, size=14)
     put_text(ws["A2"], f"Source: {source_name}")
@@ -329,9 +377,9 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
          "Distinct order_ids with at least one sold product line, counted per month."),
         ("Average order value", f'=IF(B12=0,"{NOT_AVAILABLE}",B7/B12)', MONEY,
          "Gross sales / orders. Postage is not part of the order value."),
-        ("Latest month-over-month growth", f"=Monthly!K{lr}", PERCENT,
-         "Net revenue of the last month / the month before - 1; n/a if that month "
-         "was zero or negative."),
+        ("Month-over-month growth, latest full month", _latest_full("K", lr), PERCENT,
+         "Net revenue of the latest full month / the month before - 1; n/a if the "
+         "month before was partial, zero or negative."),
         ("Fees (not in revenue)", f"=SUM(Monthly!L2:L{lr})", MONEY,
          "Bank charges, Amazon fees, commission: costs, not sales. See Line Types."),
         ("Test lines (not in revenue)", f"=SUM(Monthly!M2:M{lr})", MONEY,
@@ -371,14 +419,33 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
         ("Share of net revenue without customer ID", f'=IF(B5<=0,"{NOT_AVAILABLE}",B25/B5)',
          PERCENT, "Net revenue without customer ID / net revenue; n/a if net revenue "
                   "is not above 0."),
+        ("Latest full month", _latest_full("A", lr), None,
+         "The last month the data covers from its first to its last day. A partial "
+         "month (Monthly column AA) is shown but never used for growth."),
+        ("Year-over-year growth, latest full month", _latest_full("X", lr), PERCENT,
+         "Net revenue of the latest full month / the same month one year earlier - 1; "
+         "n/a with under 12 months of history, or if that month was partial, zero or "
+         "negative."),
     ]
     for i, (label, formula, fmt, meaning) in enumerate(rows, start=5):
         ws.cell(i, 1, label)
         if formula is None:
             put_text(ws.cell(i, 2), NO_COST_DATA)
         else:
-            ws.cell(i, 2, formula).number_format = fmt
+            ws.cell(i, 2, formula)
+            if fmt:
+                ws.cell(i, 2).number_format = fmt
         ws.cell(i, 3, meaning)
+    # the data period: the Monthly days_covered formulas read these two cells
+    how = ("stated with --period-start / --period-end" if period and period.stated
+           else "first and last order date in the file")
+    for i, (label, day) in enumerate((("Period start", period and period.start),
+                                      ("Period end", period and period.end)), start=29):
+        ws.cell(i, 1, label)
+        if day is not None:
+            ws.cell(i, 2, day).number_format = "yyyy-mm-dd"
+        ws.cell(i, 3, f"Data period: {how}. A first or last month the period does not "
+                      "cover in full is marked partial.")
     ws[f"A{QUALITY_ROW}"] = "Data quality"
     ws[f"A{QUALITY_ROW}"].font = Font(bold=True)
     quality = [("Rows read", result.rows_read), ("Rows accepted", len(result.accepted)),
@@ -407,7 +474,9 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
 
 
 def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path,
-                   source_name: str = "") -> Path:
+                   source_name: str = "", period: Period | None = None) -> Path:
+    """`period` must be the one the months were computed with (kpi_sql.period);
+    by default it is taken from the first and last order date, as in kpi_sql."""
     if len(result.accepted) + 1 > EXCEL_MAX_ROWS:
         raise ValueError(
             f"{len(result.accepted):,} accepted lines do not fit on one Excel sheet "
@@ -423,13 +492,15 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     cancellations = match_cancellations(result.accepted)
     # the SQL view decides: margin fields are None (not available) without cost data
     cost_data = any(m.revenue_with_cost is not None for m in months)
+    if period is None:
+        period = data_period(result.accepted)
     last_clean = _write_clean_data(clean_ws, result, cost_data)
     last_month = _write_monthly(monthly_ws, months, last_clean, cost_data)
     _write_line_types(line_types_ws, last_clean)
     _write_rejected(rejected_ws, result)
     _write_cancellations(cancellations_ws, cancellations)
     _write_dashboard(dashboard, result, last_month, source_name, cancellations, cost_data,
-                     last_clean)
+                     last_clean, period)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)

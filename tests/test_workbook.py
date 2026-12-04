@@ -42,7 +42,7 @@ def test_monthly_rows_are_formulas_over_clean_data(kpi_book):
     assert ws["I3"].value == "=SUMIFS('Clean Data'!$M$2:$M$19,'Clean Data'!$D$2:$D$19,A3)"
     assert ws["J3"].value == '=IF(I3=0,"n/a",B3/I3)'
     assert ws["K2"].value == "n/a"  # first month has nothing to compare with
-    assert ws["K3"].value == '=IF(H2<=0,"n/a",H3/H2-1)'
+    assert ws["K3"].value == '=IF(OR(AA3<>"full",AA2<>"full",H2<=0),"n/a",H3/H2-1)'
     assert ws["L3"].value.endswith(",'Clean Data'!$H$2:$H$19,\"fee\")")
     assert ws["M3"].value.endswith(",'Clean Data'!$H$2:$H$19,\"test\")")
 
@@ -65,7 +65,9 @@ def test_dashboard_kpis_reference_monthly(kpi_book):
     assert ws["A12"].value == "Orders" and ws["B12"].value == "=SUM(Monthly!I2:I7)"
     assert ws["A13"].value == "Average order value"
     assert ws["B13"].value == '=IF(B12=0,"n/a",B7/B12)'
-    assert ws["B14"].value == "=Monthly!K7"
+    assert ws["A14"].value == "Month-over-month growth, latest full month"
+    assert ws["B14"].value == ('=IF(Monthly!AA7="full",Monthly!K7,'
+                               'IF(Monthly!AA6="full",Monthly!K6,"n/a"))')
     assert ws["A15"].value == "Fees (not in revenue)" and ws["B15"].value == "=SUM(Monthly!L2:L7)"
     assert ws["A16"].value == "Test lines (not in revenue)"
 
@@ -100,7 +102,7 @@ def test_rejected_rows_sheet_lists_reason_and_fix(tmp_path):
                            "date not readable")
     assert rows[1][6] == "05/01/2024"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(29, 45)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(33, 49)}
     assert quality["Rows read"] == 13 and quality["Rows accepted"] == 4
     assert quality["Rows rejected"] == 9 and quality["  warning W201"] == 1
 
@@ -142,7 +144,7 @@ def test_unmatched_cancellations_sheet_lists_hand_checked_lines(tmp_path):
     ]
     assert ws["I2"].value == "=G2*H2" and ws["M3"].value == "=-L3*H3"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(29, 45)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(33, 49)}
     assert quality["Cancellation lines checked"] == 7
     assert (quality["  matched"], quality["  partly matched"], quality["  unmatched"],
             quality["  no customer"]) == (3, 1, 2, 1)
@@ -234,4 +236,4 @@ def test_customer_columns_and_formulas(kpi_book):
     assert dash["B23"].value == "=SUM('Clean Data'!$U$2:$U$19)"
     assert dash["B24"].value == '=IF(B22=0,"n/a",B23/B22)'
     assert dash["B26"].value == '=IF(B5<=0,"n/a",B25/B5)'
-    assert dash["A29"].value == "Data quality"
+    assert dash["A33"].value == "Data quality"

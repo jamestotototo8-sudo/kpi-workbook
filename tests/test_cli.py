@@ -62,6 +62,11 @@ def test_build_on_committed_real_sample(tmp_path, capsys):
     assert ("cancellation lines checked: 339  matched: 21  partly matched: 1  "
             "unmatched: 317  no customer ID: 0") in out
     assert "value without a matching sale: -6,642.62" in out
+    # the extract ends on 2011-12-09: December is partial and kept out of growth
+    assert ("period: 2009-12-01 to 2011-12-09 (first to last order date)  partial months: "
+            "2011-12 (9 of 31 days, net revenue 9,072.00)") in out
+    assert ("latest full month: 2011-11 (net revenue 22,205.80)  month-over-month growth: "
+            "-33.8%  year-over-year growth: -6.7%") in out
     # the UCI file has no unit cost: margin is not available, and says why
     assert "gross margin: not available: no cost data" in out
     wb = load_workbook(out_path, read_only=True)

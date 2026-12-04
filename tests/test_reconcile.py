@@ -7,6 +7,7 @@ LibreOffice is a failure.
 """
 
 import os
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -24,12 +25,22 @@ TYPED = ROOT / "tests" / "fixtures" / "synthetic_line_types.csv"
 SAMPLE = ROOT / "data" / "sample" / "online_retail_ii_sample.csv"
 PARTIAL_COST = ROOT / "tests" / "fixtures" / "synthetic_partial_cost.csv"
 REPEAT = ROOT / "tests" / "fixtures" / "synthetic_repeat_customers.csv"
+YOY = ROOT / "tests" / "fixtures" / "synthetic_yoy_partial.csv"
+# the two fixtures whose growth is hand-checked stand for whole months (test_kpi_sql.py)
+PERIODS = {FIXTURE: (date(2024, 1, 1), date(2024, 6, 30)),
+           TYPED: (date(2024, 1, 1), date(2024, 2, 29))}
 
 
 def kpis(path, mapping="template"):
     result = clean(read_sheet(path, mapping=mapping))
-    con = kpi_sql.load(result.accepted)
+    con = kpi_sql.load(result.accepted, *PERIODS.get(path, (None, None)))
     return result, kpi_sql.monthly(con), kpi_sql.totals(con), kpi_sql.line_type_totals(con)
+
+
+def book(result, months, src, path):
+    """build_workbook with the same period kpis() used for `src`."""
+    period = kpi_sql.data_period(result.accepted, *PERIODS.get(src, (None, None)))
+    return build_workbook(result, months, path, period=period)
 
 
 def soffice_or_skip():
@@ -55,7 +66,7 @@ def value_book(path, months, totals, line_types, na="n/a"):
         monthly.append([m.month] + [na if v is None else v for v in values])
     for ref, (label, name) in reconcile.DASHBOARD_CELLS.items():
         dash[f"A{ref[1:]}"] = label
-        value = months[-1].mom_growth if name == "mom_growth" else getattr(totals, name)
+        value = reconcile.dashboard_expected(name, months, totals)
         dash[ref] = na if value is None else value
     types_ws = wb.create_sheet("Line Types")
     types_ws.append(["line_type", "in_revenue", "codes", "lines", "amount"])
@@ -67,10 +78,10 @@ def value_book(path, months, totals, line_types, na="n/a"):
 
 def test_hand_made_values_reconcile_and_tolerance_is_half_a_penny(tmp_path):
     _, months, totals, types = kpis(FIXTURE)
-    # 6 months x 22 KPI columns + 22 Dashboard cells + 6 line types x 2
+    # 6 months x 26 KPI columns + 24 Dashboard cells + 6 line types x 2
     wb = value_book(tmp_path / "v.xlsx", months, totals, types)
     report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
-    assert len(report.checks) == 166 and report.matched == 166 and report.ok
+    assert len(report.checks) == 192 and report.matched == 192 and report.ok
 
     monthly = wb["Monthly"]
     monthly["B2"] = 65.5 + 0.004      # January gross sales 65.50: within 0.005
@@ -82,19 +93,22 @@ def test_hand_made_values_reconcile_and_tolerance_is_half_a_penny(tmp_path):
     wb["Line Types"]["D6"] = 1        # a fee line where SQL has none
     monthly["U2"] = 0                 # January repeat rate is n/a (no earlier month)
     wb["Dashboard"]["B22"] = 5        # 4 customers bought, not 5
+    monthly["AA7"] = "partial"        # June is a full month of the stated period
+    monthly["X7"] = 0                 # under 12 months of history: n/a
+    wb["Dashboard"]["B27"] = "2024-05"  # the latest full month is June
     wb.save(tmp_path / "v.xlsx")
     report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
-    assert sorted(c.cell for c in report.mismatches) == ["B13", "B22", "D6", "H2", "I3",
-                                                        "J5", "K6", "U2"]
+    assert sorted(c.cell for c in report.mismatches) == ["AA7", "B13", "B22", "B27", "D6",
+                                                        "H2", "I3", "J5", "K6", "U2", "X7"]
     assert report.error_cells == [("Dashboard", "B13", "#DIV/0!")]
-    assert report.matched == 158 and not report.ok
+    assert report.matched == 181 and not report.ok
 
 
 def test_without_cost_data_margin_cells_must_give_the_reason(tmp_path):
     # the synthetic fixture without its unit_cost column: no month has a cost
     sheet = read_sheet(FIXTURE)
     sheet.columns = {k: v for k, v in sheet.columns.items() if v != "unit_cost"}
-    con = kpi_sql.load(clean(sheet).accepted)
+    con = kpi_sql.load(clean(sheet).accepted, *PERIODS[FIXTURE])
     months, totals, types = (kpi_sql.monthly(con), kpi_sql.totals(con),
                              kpi_sql.line_type_totals(con))
     # a bare 'n/a' in the margin cells hides why: 6 x 5 Monthly + 5 Dashboard cells fail
@@ -105,12 +119,13 @@ def test_without_cost_data_margin_cells_must_give_the_reason(tmp_path):
     # with the reason written in them, they match; every other n/a still needs 'n/a'
     wb = value_book(tmp_path / "v.xlsx", months, totals, types, na=NO_COST_DATA)
     # AOV, growth, repeat rate and the no-customer share stay plain 'n/a'
-    for ref in ("K2", "J5", "J6", "K6", "K7", "U2", "U5", "U6", "W5", "W6"):
+    for ref in ("K2", "J5", "J6", "K6", "K7", "U2", "U5", "U6", "W5", "W6",
+                "X2", "X3", "X4", "X5", "X6", "X7"):
         wb["Monthly"][ref] = "n/a"
-    wb["Dashboard"]["B14"] = "n/a"
+    wb["Dashboard"]["B14"] = wb["Dashboard"]["B28"] = "n/a"
     wb.save(tmp_path / "v.xlsx")
     report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
-    assert report.ok and report.matched == 166
+    assert report.ok and report.matched == 192
 
 
 def test_wrong_month_rows_are_reported(tmp_path):
@@ -125,11 +140,12 @@ def test_wrong_month_rows_are_reported(tmp_path):
 
 def test_workbook_that_was_never_calculated_does_not_reconcile(tmp_path):
     # openpyxl saves formulas without results; only the first month's growth and
-    # repeat rate are plain text 'n/a', so they are the two cells that match.
+    # repeat rate and the six year-over-year cells (under 12 months) are plain
+    # text 'n/a', so they are the eight cells that match.
     result, months, totals, types = kpis(FIXTURE)
-    path = build_workbook(result, months, tmp_path / "f.xlsx")
+    path = book(result, months, FIXTURE, tmp_path / "f.xlsx")
     report = reconcile.compare(path, months, totals, types)
-    assert len(report.checks) == 166 and report.matched == 2
+    assert len(report.checks) == 192 and report.matched == 8
     assert report.mismatches[0].actual is None
 
 
@@ -138,7 +154,7 @@ def test_workbook_that_was_never_calculated_does_not_reconcile(tmp_path):
 def test_synthetic_fixture_recalculates_to_the_hand_checked_values(tmp_path):
     soffice = soffice_or_skip()
     result, months, totals, types = kpis(FIXTURE)
-    path = build_workbook(result, months, tmp_path / "book" / "f.xlsx")
+    path = book(result, months, FIXTURE, tmp_path / "book" / "f.xlsx")
     out = reconcile.recalculate(path, tmp_path / "calc", soffice)
     wb = load_workbook(out, data_only=True)
     monthly, dash = wb["Monthly"], wb["Dashboard"]
@@ -166,7 +182,7 @@ def test_synthetic_fixture_recalculates_to_the_hand_checked_values(tmp_path):
         [80, 80 / 190, 110, 190, 1.0])
 
     report = reconcile.compare(out, months, totals, types)
-    assert (len(report.checks), report.matched, report.error_cells) == (166, 166, [])
+    assert (len(report.checks), report.matched, report.error_cells) == (192, 192, [])
     assert report.ok
 
 
@@ -174,7 +190,7 @@ def test_line_type_fixture_recalculates_each_type_into_its_column(tmp_path):
     # hand-checked values: see the comment above the line-type tests in test_kpi_sql.py
     soffice = soffice_or_skip()
     result, months, totals, types = kpis(TYPED)
-    path = build_workbook(result, months, tmp_path / "book" / "t.xlsx")
+    path = book(result, months, TYPED, tmp_path / "book" / "t.xlsx")
     out = reconcile.recalculate(path, tmp_path / "calc", soffice)
     wb = load_workbook(out, data_only=True)
     monthly, dash, types_ws = wb["Monthly"], wb["Dashboard"], wb["Line Types"]
@@ -194,14 +210,14 @@ def test_line_type_fixture_recalculates_each_type_into_its_column(tmp_path):
         ("adjustment", 3, 16), ("fee", 3, -37), ("test", 1, 22.5)]
 
     report = reconcile.compare(out, months, totals, types)
-    assert (len(report.checks), report.matched, report.error_cells) == (78, 78, [])
+    assert (len(report.checks), report.matched, report.error_cells) == (88, 88, [])
 
 
 def test_partly_costed_fixture_recalculates_margin_and_coverage(tmp_path):
     # hand-checked values: see the comment above the partial-cost test in test_kpi_sql.py
     soffice = soffice_or_skip()
     result, months, totals, types = kpis(PARTIAL_COST)
-    path = build_workbook(result, months, tmp_path / "book" / "p.xlsx")
+    path = book(result, months, PARTIAL_COST, tmp_path / "book" / "p.xlsx")
     out = reconcile.recalculate(path, tmp_path / "calc", soffice)
     wb = load_workbook(out, data_only=True)
     monthly, dash, clean_ws = wb["Monthly"], wb["Dashboard"], wb["Clean Data"]
@@ -215,15 +231,15 @@ def test_partly_costed_fixture_recalculates_margin_and_coverage(tmp_path):
     assert [c.value for c in clean_ws[4]][14:16] == [None, None]  # empty text reads back as None
     assert [c.value for c in clean_ws[2]][14:16] == pytest.approx([12, 20])
     report = reconcile.compare(out, months, totals, types)
-    # 3 months x 22 + 22 Dashboard + 6 line types x 2
-    assert (len(report.checks), report.matched, report.error_cells) == (100, 100, [])
+    # 3 months x 26 + 24 Dashboard + 6 line types x 2
+    assert (len(report.checks), report.matched, report.error_cells) == (114, 114, [])
 
 
 def test_repeat_fixture_recalculates_to_the_hand_checked_values(tmp_path):
     # hand-checked values: see the comment above the repeat tests in test_kpi_sql.py
     soffice = soffice_or_skip()
     result, months, totals, types = kpis(REPEAT)
-    path = build_workbook(result, months, tmp_path / "book" / "r.xlsx")
+    path = book(result, months, REPEAT, tmp_path / "book" / "r.xlsx")
     out = reconcile.recalculate(path, tmp_path / "calc", soffice)
     wb = load_workbook(out, data_only=True)
     monthly, dash = wb["Monthly"], wb["Dashboard"]
@@ -238,8 +254,8 @@ def test_repeat_fixture_recalculates_to_the_hand_checked_values(tmp_path):
     assert [dash[f"B{r}"].value for r in range(22, 27)] == pytest.approx(
         [3, 2, 2 / 3, 47, 47 / 108])
     report = reconcile.compare(out, months, totals, types)
-    # 4 months x 22 + 22 Dashboard + 6 line types x 2
-    assert (len(report.checks), report.matched, report.error_cells) == (122, 122, [])
+    # 4 months x 26 + 24 Dashboard + 6 line types x 2
+    assert (len(report.checks), report.matched, report.error_cells) == (140, 140, [])
 
 
 def test_uci_extract_reconciles_with_no_error_cells(tmp_path):
@@ -247,8 +263,8 @@ def test_uci_extract_reconciles_with_no_error_cells(tmp_path):
     result, months, totals, types = kpis(SAMPLE, "uci")
     path = build_workbook(result, months, tmp_path / "uci.xlsx")
     report = reconcile.reconcile(path, months, totals, types, soffice)
-    # 25 months x 22 KPI columns + 22 Dashboard cells + 6 line types x 2
-    assert len(report.checks) == 584
+    # 25 months x 26 KPI columns + 24 Dashboard cells + 6 line types x 2
+    assert len(report.checks) == 686
     assert report.mismatches == [] and report.error_cells == [] and report.problems == []
 
 
@@ -269,7 +285,8 @@ def test_reconcile_command(tmp_path, capsys):
     soffice_or_skip()
     assert main(["reconcile", str(FIXTURE)]) == 0
     out = capsys.readouterr().out
-    assert "KPI cells compared: 166  matched: 166  mismatched: 0  (tolerance 0.005)" in out
+    # without a stated period January and June are partial: 6 x 26 + 24 + 12 cells
+    assert "KPI cells compared: 192  matched: 192  mismatched: 0  (tolerance 0.005)" in out
     assert "error cells (#REF!, #DIV/0!, #VALUE!, ...): 0" in out
 
     # a workbook built from another file must not pass
