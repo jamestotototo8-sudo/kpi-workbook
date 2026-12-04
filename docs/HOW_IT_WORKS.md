@@ -6,8 +6,10 @@ made-up files, invented for testing, so each figure can be checked with a
 calculator: `tests/fixtures/synthetic_kpi_lines.csv` (18 product lines),
 `tests/fixtures/synthetic_line_types.csv` (18 lines of every line type),
 `tests/fixtures/synthetic_cancellations.csv` (11 lines with matched and
-unmatched cancellations) and `tests/fixtures/synthetic_partial_cost.csv`
-(7 lines where only some products have a unit cost). The tests assert exactly
+unmatched cancellations), `tests/fixtures/synthetic_partial_cost.csv`
+(7 lines where only some products have a unit cost) and
+`tests/fixtures/synthetic_repeat_customers.csv` (14 lines, 5 of them without a
+customer ID). The tests assert exactly
 these figures.
 
 ## 1. The input: one row per invoice line
@@ -291,7 +293,78 @@ Monthly and Dashboard read `not available: no cost data`, and `build` prints
 `gross margin: not available: no cost data`. They are not 0 and not 100%:
 both would be invented numbers.
 
-## 7. Computed twice: SQL and spreadsheet formulas
+## 7. Repeat customers, and the revenue without a customer
+
+A **repeat-customer rate** answers "do people come back?". It can only count
+people the data can name, so a line with a blank `customer_id` (warning W201,
+for example a guest checkout or a till sale) is outside it. The tool therefore
+always writes a second number beside the rate: how much net revenue sits on
+lines without a customer ID. A 60% repeat rate means little if a fifth of the
+money cannot be tied to anyone.
+
+**Customers in a month** = the distinct customer_ids that bought at least one
+product in that month (a product line with quantity above 0). Two orders by
+the same customer in a month count once. A customer who only returned goods
+did not buy, so is not counted.
+
+**Repeat customers in a month** = those customers who also bought in an
+earlier month of the file.
+
+**Repeat-customer rate** = repeat customers / customers. It is `n/a` in the
+first month of the file, because there is no earlier month to look in (0%
+would claim nobody came back), and in a month with no customers.
+
+**Overall**: customers = every customer_id that bought at least once;
+repeat customers = those who bought in two or more different months; rate =
+repeat / customers.
+
+**Net revenue without customer ID** = net revenue (products, postage,
+discounts, adjustments) on lines with a blank customer_id. Fees and test lines
+are not revenue, so they are left out here too. **Share** = that / net
+revenue; `n/a` when net revenue is zero or negative. A share can be negative
+when credits without a customer ID outweigh sales without one in that month.
+
+Worked example, `synthetic_repeat_customers.csv` (made up):
+
+| month | line | customer | amount | counts as |
+|---|---|---|---|---|
+| Jan | O1 P1 2 x 10.00 | A | 20.00 | A buys |
+| Jan | O1 POST | A | 5.00 | postage |
+| Jan | O2 P2 1 x 8.00 | A | 8.00 | A again: still one customer |
+| Jan | O3 P1 3 x 10.00 | (blank) | 30.00 | no customer ID |
+| Jan | O3 POST | (blank) | 5.00 | no customer ID, postage is revenue |
+| Feb | O4 P1 1 x 10.00 | B | 10.00 | B buys |
+| Feb | C1 P2 -1 x 8.00 | C | -8.00 | a return: C did not buy |
+| Feb | O5 BANK CHARGES | (blank) | 15.00 | a fee: not revenue |
+| Mar | O6 P1 1 x 10.00 | A | 10.00 | A bought in January: repeat |
+| Mar | O7 P2 2 x 8.00 | B | 16.00 | B bought in February: repeat |
+| Mar | O8 P1 1 x 10.00 | D | 10.00 | D is new |
+| Mar | O9 M | (blank) | 4.00 | adjustment, no customer ID |
+| Apr | O10 P2 1 x 8.00 | (blank) | 8.00 | no customer ID |
+| Apr | C2 P1 -1 x 10.00 | D | -10.00 | a return: D did not buy |
+
+| month | customers | repeat | rate | net revenue | without ID | share |
+|---|---|---|---|---|---|---|
+| Jan | 1 (A) | 0 | n/a (first month) | 68.00 | 35.00 | 51.5% |
+| Feb | 1 (B) | 0 | 0% | 2.00 | 0.00 | 0% |
+| Mar | 3 (A, B, D) | 2 (A, B) | 66.7% | 40.00 | 4.00 | 10.0% |
+| Apr | 0 | 0 | n/a (no customers) | -2.00 | 8.00 | n/a (net below 0) |
+| whole file | 3 (A, B, D) | 2 (A, B) | 66.7% | 108.00 | 47.00 | 43.5% |
+
+February's rate is 0%, not `n/a`: there was an earlier month, and B was not in
+it. C is not a customer anywhere, because C only returned goods.
+
+On `synthetic_kpi_lines.csv`: 4 customers (A, B, C, D), 2 repeat (A bought in
+January, February and June; B in January and March), rate 50%; net revenue
+without customer ID 10.00 + 5.50 = 15.50 of 190.00, 8.2%.
+
+On the real UCI extract: 585 customers, 89 repeat, 15.2%, with 42,006.56 of
+420,442.17 net revenue (10.0%) on lines without a customer ID. On the full
+year sheets the rate is 63.4% (2009-2010) and 62.2% (2010-2011). The extract
+is low because it keeps only 1 invoice in 50, so most of a customer's other
+purchases are not in it. "Repeat" always means repeat inside the file.
+
+## 8. Computed twice: SQL and spreadsheet formulas
 
 The tool calculates each KPI in SQL (an in-memory SQLite database) and also
 writes the workbook so that Excel or Google Sheets calculates it again with
@@ -302,7 +375,15 @@ ordinary formulas:
   of each order in a month, else 0, so adding it up counts orders. When the
   file has costs, `cost_amount` is `=IF(ISNUMBER(unit_cost),quantity*unit_cost,"")`
   and `amount_with_cost` is `=IF(ISNUMBER(unit_cost),amount,"")`; the empty
-  text on lines without a cost is skipped by SUMIFS.
+  text on lines without a cost is skipped by SUMIFS. Then six customer
+  columns: `customer_month` is 1 on the first sold product line of each
+  customer in a month (like `order_count`); `first_month` and `last_month` are
+  the customer's first and last month with a sale; `repeat_customer` is
+  `=IF(AND(customer_month=1,first_month<month),1,0)`; `repeat_overall` is
+  `=IF(AND(customer_month=1,first_month=month,last_month>first_month),1,0)`,
+  1 once per customer who came back later; and `amount_no_customer` is
+  `=IF(ISBLANK(customer_id),amount,0)`. Months are `YYYY-MM` text, so
+  comparing them as text puts them in date order.
 - **Monthly**: gross sales is
   `=SUMIFS(amount, month, this month, line_type, "product", quantity, ">0")`,
   returns the same with `"<0"`, product revenue `=gross+returns`, postage
@@ -315,10 +396,18 @@ ordinary formulas:
   of goods the same over `cost_amount`, gross margin `=revenue with cost -
   cost of goods`, margin % `=IF(revenue with cost<=0,"n/a",margin/revenue with
   cost)` and coverage `=IF(gross=0,"n/a",SUMIFS(amount_with_cost, month, this
-  month, line_type, "product", quantity, ">0")/gross)`.
+  month, line_type, "product", quantity, ">0")/gross)`. Customers is
+  `=SUMIFS(customer_month, month, this month)`, repeat customers the same over
+  `repeat_customer`, rate `=IF(customers=0,"n/a",repeat/customers)` (the first
+  month holds the text `n/a`), net revenue without customer ID adds
+  `SUMIFS(amount_no_customer, month, this month, line_type, t)` for the four
+  revenue types t, and its share is `=IF(net<=0,"n/a",without ID/net)`.
 - **Line Types**: lines `=COUNTIF(line_type, this type)` and amount
   `=SUMIFS(amount, line_type, this type)`.
-- **Dashboard**: totals add up the Monthly sheet.
+- **Dashboard**: totals add up the Monthly sheet. Overall customers =
+  monthly customers - monthly repeat customers, added up: each customer is
+  new in exactly one month. Overall repeat customers = the sum of
+  `repeat_overall`.
 
 Because they are live formulas, a reader can click any KPI cell and follow it
 back to the lines it came from.
@@ -328,13 +417,14 @@ tool holds formulas but no results, so the check first opens it in LibreOffice
 without a window, recalculates everything and saves a calculated copy. Then it
 reads each KPI cell and compares it with the SQL number:
 
-- Monthly: 17 cells per month (gross sales, returns, product revenue,
+- Monthly: 22 cells per month (gross sales, returns, product revenue,
   postage, discounts, adjustments, net revenue, orders, AOV, growth, fees,
   test lines, revenue with unit cost, cost of goods, gross margin, margin %,
-  cost coverage). The example has 6 months, so 102 cells.
-- Dashboard: the same 17 KPIs for the whole period (growth: the latest month).
+  cost coverage, customers, repeat customers, repeat rate, net revenue
+  without customer ID, its share). The example has 6 months, so 132 cells.
+- Dashboard: the same 22 KPIs for the whole period (growth: the latest month).
 - Line Types: lines and amount for each of the 6 types, 12 cells.
-  In total 102 + 17 + 12 = 131 cells.
+  In total 132 + 22 + 12 = 166 cells.
 - Two numbers match when they differ by at most 0.005, half a penny. Adding
   thousands of amounts with decimals can leave tiny rounding differences such
   as 0.000000000003; those are not real disagreements. A difference of one
@@ -349,24 +439,26 @@ reads each KPI cell and compares it with the SQL number:
 
 In the example, January's gross sales cell calculates to 65.50 and SQL says
 65.50; AOV 65.50 / 3 = 21.83 in both; May's growth is `n/a` in both;
-January's gross margin is 24.50 in both. All 131 cells match and no error
-cells are found. On the line-type example all 63 cells match
-(2 months x 17 + 17 + 12), so each line landed in the same column in SQL and
-in the workbook. On the partly costed example all 80 match (3 x 17 + 17 + 12).
-On the UCI extract all 454 cells match (25 months x 17 + 17 + 12), the 130
-margin cells among them each reading `not available: no cost data`. If any
+January's gross margin is 24.50 in both; the overall repeat rate is 50% in
+both. All 166 cells match and no error cells are found. On the line-type
+example all 78 cells match (2 months x 22 + 22 + 12), so each line landed in
+the same column in SQL and in the workbook. On the partly costed example all
+100 match (3 x 22 + 22 + 12), on the repeat-customer example all 122
+(4 x 22 + 22 + 12). On the UCI extract all 584 cells match
+(25 months x 22 + 22 + 12), the 130 margin cells among them each reading
+`not available: no cost data`. If any
 cell differs, the command lists it and ends with exit code 4, so CI fails.
 
-## 8. Safety of text cells
+## 9. Safety of text cells
 
 A cell that starts with `=`, `+`, `-` or `@` would normally be read by Excel as
 a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
-## 9. What the tool does not do yet
+## 10. What the tool does not do yet
 
-Repeat-customer rate, the cash view, charts, unusual-month flags
+Year-over-year growth, the cash view, charts, unusual-month flags
 and the test of the flag rules on Census data are planned in
 `docs/ROADMAP.md`. They are not in this version, and no result for them is
 claimed.
