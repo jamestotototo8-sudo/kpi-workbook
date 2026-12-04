@@ -233,3 +233,93 @@ def test_cost_on_non_product_lines_only_is_not_cost_data():
     con = kpi_sql.load(postage_only)
     assert not kpi_sql.has_cost_data(con)
     assert kpi_sql.monthly(con)[0].gross_margin is None
+
+
+# ---- repeat customers and revenue without a customer ID ---------------------
+# tests/fixtures/synthetic_kpi_lines.csv (customers who bought, i.e. a product
+# line with quantity above 0; O3 and O9 have no customer ID):
+# Jan: A (O1), B (O2) -> 2 customers; first month of the file: rate n/a.
+#      Without ID: O3 10.00 of net 55.50 -> 0.180180
+# Feb: A (O4, O6: counted once), C (O5) -> 2; A bought in Jan -> 1 repeat, rate 0.50.
+#      Without ID: 0 of 93 -> 0
+# Mar: D (O7; C2 is D's return), B (O8) -> 2; B bought in Jan -> 1 repeat, rate 0.50.
+#      Without ID: O9 5.50 of 41.50 -> 0.132530
+# Apr: only C3, a return by C: 0 customers, rate n/a; net -10 -> share n/a
+# May: nothing: 0 customers, rate n/a; net 0 -> share n/a
+# Jun: A (O10) -> 1 customer, 1 repeat, rate 1.00; without ID 0 of 10 -> 0
+# Overall: A, B, C, D bought -> 4 customers. A (Jan, Feb, Jun) and B (Jan, Mar)
+#   bought in more than one month -> 2 repeat, rate 0.50. C's April return is
+#   not a purchase, so C bought in Feb only. Without ID 15.50 of 190 -> 0.081579
+
+def test_repeat_customers_match_hand_calculation(con):
+    got = [(m.month, m.customers, m.repeat_customers, m.repeat_rate, m.revenue_no_customer,
+            m.no_customer_share) for m in kpi_sql.monthly(con)]
+    expected = [("2024-01", 2, 0, None, 10.00, 10 / 55.50),
+                ("2024-02", 2, 1, 0.50, 0, 0.0),
+                ("2024-03", 2, 1, 0.50, 5.50, 5.50 / 41.50),
+                ("2024-04", 0, 0, None, 0, None),
+                ("2024-05", 0, 0, None, 0, None),
+                ("2024-06", 1, 1, 1.0, 0, 0.0)]
+    for g, e in zip(got, expected, strict=True):
+        assert g[:3] == e[:3]
+        assert [v is None for v in g] == [v is None for v in e]
+        assert [v for v in g[3:] if v is not None] == pytest.approx(
+            [v for v in e[3:] if v is not None])
+    t = kpi_sql.totals(con)
+    assert (t.customers, t.repeat_customers) == (4, 2)
+    assert (t.repeat_rate, t.revenue_no_customer) == pytest.approx((0.50, 15.50))
+    assert round(t.no_customer_share, 6) == 0.081579
+
+
+# tests/fixtures/synthetic_repeat_customers.csv, made up for this test:
+# Jan: A buys twice (O1 P1 20 + POST 5, O2 P2 8): one customer, not two.
+#      O3 has no customer: P1 30 + POST 5 = 35 (postage counts in net revenue)
+#      net 20 + 5 + 8 + 30 + 5 = 68; customers 1, repeat 0, rate n/a (first month);
+#      without ID 35/68 = 0.514706
+# Feb: B buys O4 10; C only returns (C1 -8), so C is not a customer;
+#      O5 BANK CHARGES 15 has no customer but is a fee, not revenue
+#      net 10 - 8 = 2; customers 1 (B), repeat 0 -> rate 0.00 (not n/a: there is an
+#      earlier month, B simply was not in it); without ID 0/2 = 0
+# Mar: A (O6 10) and B (O7 16) bought before, D (O8 10) is new;
+#      O9 M 4 is an adjustment without customer (in net revenue)
+#      net 36 + 4 = 40; customers 3, repeat 2, rate 2/3; without ID 4/40 = 0.10
+# Apr: O10 P2 8 without customer; D returns C2 -10
+#      net -2; customers 0, rate n/a; without ID 8, share n/a (net not above 0)
+# Overall: customers A, B, D = 3 (C never bought); A (Jan, Mar) and B (Feb, Mar)
+#   repeat, D (Mar only) does not -> 2/3. Without ID 35 + 0 + 4 + 8 = 47 of net
+#   68 + 2 + 40 - 2 = 108 -> 0.435185
+
+REPEAT_FIXTURE = Path(__file__).parent / "fixtures" / "synthetic_repeat_customers.csv"
+
+
+def test_repeat_fixture_counts_buyers_once_and_keeps_fees_out():
+    result = clean(read_sheet(REPEAT_FIXTURE))
+    assert len(result.accepted) == 14 and not result.rejected
+    assert result.warnings_by_code()["W201"] == 5
+    con = kpi_sql.load(result.accepted)
+    got = [(m.month, m.net_revenue, m.customers, m.repeat_customers, m.repeat_rate,
+            m.revenue_no_customer, m.no_customer_share) for m in kpi_sql.monthly(con)]
+    expected = [("2024-01", 68, 1, 0, None, 35, 35 / 68),
+                ("2024-02", 2, 1, 0, 0.0, 0, 0.0),
+                ("2024-03", 40, 3, 2, 2 / 3, 4, 0.10),
+                ("2024-04", -2, 0, 0, None, 8, None)]
+    for g, e in zip(got, expected, strict=True):
+        assert (g[0], g[2], g[3]) == (e[0], e[2], e[3])
+        assert [v is None for v in g] == [v is None for v in e]
+        assert [v for v in g[1:] if v is not None] == pytest.approx(
+            [v for v in e[1:] if v is not None])
+    t = kpi_sql.totals(con)
+    assert (t.customers, t.repeat_customers, t.net_revenue) == (3, 2, pytest.approx(108))
+    assert t.repeat_rate == pytest.approx(2 / 3)
+    assert t.revenue_no_customer == pytest.approx(47)
+    assert round(t.no_customer_share, 6) == 0.435185
+
+
+def test_no_customers_at_all_gives_not_available_rates():
+    result = clean(read_sheet(REPEAT_FIXTURE))
+    anonymous = [ln for ln in result.accepted if ln.customer_id is None]
+    con = kpi_sql.load(anonymous)
+    t = kpi_sql.totals(con)
+    assert (t.customers, t.repeat_customers, t.repeat_rate) == (0, 0, None)
+    # everything that is revenue has no customer: 35 + 4 + 8 = 47, the fee is left out
+    assert (t.revenue_no_customer, t.no_customer_share) == pytest.approx((47, 1.0))
