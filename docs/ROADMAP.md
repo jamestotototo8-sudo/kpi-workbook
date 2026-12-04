@@ -23,7 +23,7 @@ own tests; numbers go into the README only after the code has produced them.
 5. **Repeat-customer rate with the share of revenue lacking a customer ID** (done: `monthly_repeat` view, Monthly columns S-W, Dashboard rows 22-26)
    What: per month and overall, the share of identified customers who ordered in an earlier month, plus the share of net revenue on lines without customer_id written beside it. Why: repeat rate alone hides how much revenue cannot be attributed to a customer. Done when: hand-checked fixture values pass, workbook formulas exist, and the UCI value is measured.
 
-6. **Year-over-year growth and partial-month marking**
+6. **Year-over-year growth and partial-month marking** (done: `monthly_coverage` view, Monthly columns X-AA, `--period-start` / `--period-end`)
    What: YoY revenue growth (same month last year) and a partial flag for the first and last month when the data does not cover the whole month (UCI ends 2011-12-09). Partial months are shown, labelled, and excluded from growth comparisons. Why: a 9-day December looks like a collapse. Done when: fixtures with partial first/last months and with under 12 months of history give the expected n/a and labels.
 
 7. **Expense template and simple cash view with running balance**

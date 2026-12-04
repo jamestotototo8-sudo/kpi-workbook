@@ -34,6 +34,16 @@ All notable changes to this project are listed here.
   reconciled; `build` prints them. The first month's rate is `n/a`. UCI
   extract: 585 customers, 89 repeat (15.2%), 10.0% of net revenue without a
   customer ID; full year sheets 63.4% and 62.2%.
+- Year-over-year growth and partial months: the data period (first to last
+  order date, or `--period-start` / `--period-end` on `build` and
+  `reconcile`) decides whether the first and last month are covered in full.
+  Monthly columns X-AA give year-over-year growth, days in month, days
+  covered and `full`/`partial`, as formulas; partial months are shaded and
+  growth involving one is `n/a`. `build` prints the period, the partial
+  months and the latest full month's growth. On the UCI extract December
+  2011 is partial (9 of 31 days); on the full year sheets it would have shown
+  about -70% month over month although sales per day were within 5% of
+  November.
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,
@@ -44,6 +54,13 @@ All notable changes to this project are listed here.
 - The Dashboard data-quality block starts at row 24 (was 19) to make room for
   the five margin rows, then at row 29 (was 24) for the five customer rows;
   `reconcile` now compares 22 KPI cells per month (584 on the UCI extract).
+- Month-over-month growth is `n/a` when this or the previous month is
+  partial. The Dashboard's growth row is now "Month-over-month growth, latest
+  full month" (UCI extract: 2011-11, -33.8%, where the old row showed the
+  9-day December). Rows 27-30 hold the latest full month, its year-over-year
+  growth and the period start and end; data quality moved to row 33;
+  `reconcile` compares 26 cells per month and 24 on the Dashboard (686 on the
+  UCI extract).
 
 ## [0.1.0] - 2026-12-04
 

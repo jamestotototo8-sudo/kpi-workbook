@@ -9,7 +9,8 @@ calculator: `tests/fixtures/synthetic_kpi_lines.csv` (18 product lines),
 unmatched cancellations), `tests/fixtures/synthetic_partial_cost.csv`
 (7 lines where only some products have a unit cost) and
 `tests/fixtures/synthetic_repeat_customers.csv` (14 lines, 5 of them without a
-customer ID). The tests assert exactly
+customer ID) and `tests/fixtures/synthetic_yoy_partial.csv` (15 lines, one a
+month from mid-January 2023 to 10 March 2024). The tests assert exactly
 these figures.
 
 ## 1. The input: one row per invoice line
@@ -223,6 +224,11 @@ zero is impossible and dividing by a negative number gives a misleading sign.
 In the example April has only a cancellation (net -10.00), May has no sales at
 all (0.00), so growth for May and for June is `n/a`. May still appears as a
 row with zeros, so June is compared with May and not with April.
+Growth is also `n/a` when this month or last month is partial (section 8).
+The example's lines run from 3 January to 6 June; the figures above treat it
+as the whole first half of 2024 (`--period-start 2024-01-01 --period-end
+2024-06-30`). Without that, January and June are partial and February's
+growth is `n/a` too.
 
 Totals for the whole example: gross sales 235.00, returns -45.00, net revenue
 190.00, 10 orders, AOV 235.00 / 10 = 23.50.
@@ -364,7 +370,62 @@ year sheets the rate is 63.4% (2009-2010) and 62.2% (2010-2011). The extract
 is low because it keeps only 1 invoice in 50, so most of a customer's other
 purchases are not in it. "Repeat" always means repeat inside the file.
 
-## 8. Computed twice: SQL and spreadsheet formulas
+## 8. Partial months and year-over-year growth
+
+**Why it matters.** The UCI file ends on 9 December 2011. December 2011 holds
+9 days of sales, November 30. On the full 2010-2011 year sheet, November's net
+revenue is 1,474,189.80 and December's 463,227.46, so plain month-over-month
+growth says -68.6%: a collapse. Per day, December took 463,227.46 / 9 =
+51,469.72 and November 1,474,189.80 / 30 = 49,139.66, so December was in fact
+4.7% busier a day. The drop is in the calendar, not in the business.
+
+**The data period** runs from the first order date in the file to the last
+one. If the analyst knows the export covers more (for example the whole of
+January although the first sale was on the 3rd), they state it with
+`--period-start` and `--period-end`. A stated period may be longer than the
+data, never shorter: a period that would leave out a line is refused.
+
+**Days covered** for a month = the days of that month inside the period:
+the earlier of month end and period end, minus the later of month start and
+period start, plus 1. **A month is partial** when its days covered are fewer
+than its days. Only the first and the last month of a file can be partial;
+every month in between is covered in full.
+
+**Year-over-year growth** = this month's net revenue / net revenue of the
+same month one year earlier - 1. It answers "are we bigger than a year ago?"
+without the seasonal swing that month-over-month growth carries (a giftware
+shop's November is always bigger than its January).
+
+Both growth measures are `n/a` when either of the two months is partial, or
+when the earlier month's net revenue is zero or negative. Year-over-year
+growth is also `n/a` when the file does not reach back 12 months. Partial
+months are still shown with their real revenue and labelled `partial` (and
+shaded) in the Monthly sheet; they are only kept out of comparisons.
+
+**Worked example**, `synthetic_yoy_partial.csv`: the first line is on
+16 January 2023 and the last on 10 March 2024.
+
+| month | net revenue | days covered | status | month-over-month | year-over-year |
+|---|---|---|---|---|---|
+| 2023-01 | 20.00 | 16 of 31 | partial | n/a (first month) | n/a (no year before) |
+| 2023-02 | 40.00 | 28 of 28 | full | n/a (January partial) | n/a (no year before) |
+| 2023-03 | 50.00 | 31 of 31 | full | 50 / 40 - 1 = +25.0% | n/a (no year before) |
+| 2023-12 | 100.00 | 31 of 31 | full | 100 / 60 - 1 = +66.7% | n/a (no year before) |
+| 2024-01 | 30.00 | 31 of 31 | full | 30 / 100 - 1 = -70.0% | n/a (2023-01 partial) |
+| 2024-02 | 50.00 | 29 of 29 | full | 50 / 30 - 1 = +66.7% | 50 / 40 - 1 = +25.0% |
+| 2024-03 | 15.00 | 10 of 31 | partial | n/a (partial) | n/a (partial) |
+
+(April to October 2023 are 50.00 each, November 60.00.) Without the partial
+rule, March 2024 would show -70.0% against February and January 2024 +50.0%
+against a January 2023 that had only 16 days. The Dashboard reports growth
+for the **latest full month**, here February 2024: +66.7% month over month,
++25.0% year over year. With `--period-start 2023-01-01 --period-end
+2024-03-31` every month is full and those comparisons are made.
+
+On the six-month example of section 5 there is no month 12 months earlier, so
+every year-over-year cell is `n/a`.
+
+## 9. Computed twice: SQL and spreadsheet formulas
 
 The tool calculates each KPI in SQL (an in-memory SQLite database) and also
 writes the workbook so that Excel or Google Sheets calculates it again with
@@ -391,7 +452,8 @@ ordinary formulas:
   discounts, adjustments, fees and test lines; net revenue `=product revenue +
   postage + discounts + adjustments`, orders `=SUMIFS(order_count, month,
   this month)`, AOV `=IF(orders=0,"n/a",gross/orders)` and growth
-  `=IF(previous net<=0,"n/a",net/previous net-1)`. Revenue with unit cost is
+  `=IF(OR(status<>"full",previous status<>"full",previous net<=0),"n/a",net/previous net-1)`;
+  year-over-year growth is the same formula against the row 12 months up. Revenue with unit cost is
   `=SUMIFS(amount_with_cost, month, this month, line_type, "product")`, cost
   of goods the same over `cost_amount`, gross margin `=revenue with cost -
   cost of goods`, margin % `=IF(revenue with cost<=0,"n/a",margin/revenue with
@@ -402,9 +464,15 @@ ordinary formulas:
   month holds the text `n/a`), net revenue without customer ID adds
   `SUMIFS(amount_no_customer, month, this month, line_type, t)` for the four
   revenue types t, and its share is `=IF(net<=0,"n/a",without ID/net)`.
+  Days in month is `=DAY(last day of the month)`, days covered
+  `=MIN(month end, period end) - MAX(month start, period start) + 1` with the
+  period start and end read from two Dashboard cells, and the status
+  `=IF(days covered<days in month,"partial","full")`.
 - **Line Types**: lines `=COUNTIF(line_type, this type)` and amount
   `=SUMIFS(amount, line_type, this type)`.
-- **Dashboard**: totals add up the Monthly sheet. Overall customers =
+- **Dashboard**: totals add up the Monthly sheet. The latest full month, its
+  month-over-month and its year-over-year growth are read from the last
+  Monthly row whose status is `full`. Overall customers =
   monthly customers - monthly repeat customers, added up: each customer is
   new in exactly one month. Overall repeat customers = the sum of
   `repeat_overall`.
@@ -417,18 +485,21 @@ tool holds formulas but no results, so the check first opens it in LibreOffice
 without a window, recalculates everything and saves a calculated copy. Then it
 reads each KPI cell and compares it with the SQL number:
 
-- Monthly: 22 cells per month (gross sales, returns, product revenue,
+- Monthly: 26 cells per month (gross sales, returns, product revenue,
   postage, discounts, adjustments, net revenue, orders, AOV, growth, fees,
   test lines, revenue with unit cost, cost of goods, gross margin, margin %,
   cost coverage, customers, repeat customers, repeat rate, net revenue
-  without customer ID, its share). The example has 6 months, so 132 cells.
-- Dashboard: the same 22 KPIs for the whole period (growth: the latest month).
+  without customer ID, its share, year-over-year growth, days in month, days
+  covered, status). The example has 6 months, so 156 cells.
+- Dashboard: 24 cells: the same KPIs for the whole period, and the latest
+  full month with its two growth figures.
 - Line Types: lines and amount for each of the 6 types, 12 cells.
-  In total 132 + 22 + 12 = 166 cells.
+  In total 156 + 24 + 12 = 192 cells.
 - Two numbers match when they differ by at most 0.005, half a penny. Adding
   thousands of amounts with decimals can leave tiny rounding differences such
   as 0.000000000003; those are not real disagreements. A difference of one
   penny is.
+- Text must be equal: a month SQL calls `partial` must read `partial`.
 - `n/a` matches only `n/a`. If SQL says April's AOV is undefined (no orders)
   and the workbook shows 0, that is a mismatch: the formula would be hiding
   a missing value. Without cost data the margin cells must say
@@ -440,25 +511,25 @@ reads each KPI cell and compares it with the SQL number:
 In the example, January's gross sales cell calculates to 65.50 and SQL says
 65.50; AOV 65.50 / 3 = 21.83 in both; May's growth is `n/a` in both;
 January's gross margin is 24.50 in both; the overall repeat rate is 50% in
-both. All 166 cells match and no error cells are found. On the line-type
-example all 78 cells match (2 months x 22 + 22 + 12), so each line landed in
+both. All 192 cells match and no error cells are found. On the line-type
+example all 88 cells match (2 months x 26 + 24 + 12), so each line landed in
 the same column in SQL and in the workbook. On the partly costed example all
-100 match (3 x 22 + 22 + 12), on the repeat-customer example all 122
-(4 x 22 + 22 + 12). On the UCI extract all 584 cells match
-(25 months x 22 + 22 + 12), the 130 margin cells among them each reading
-`not available: no cost data`. If any
+114 match (3 x 26 + 24 + 12), on the repeat-customer example all 140
+(4 x 26 + 24 + 12), on the partial-month example all 426 (15 x 26 + 24 + 12).
+On the UCI extract all 686 cells match (25 months x 26 + 24 + 12), the 130
+margin cells among them each reading `not available: no cost data`. If any
 cell differs, the command lists it and ends with exit code 4, so CI fails.
 
-## 9. Safety of text cells
+## 10. Safety of text cells
 
 A cell that starts with `=`, `+`, `-` or `@` would normally be read by Excel as
 a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
-## 10. What the tool does not do yet
+## 11. What the tool does not do yet
 
-Year-over-year growth, the cash view, charts, unusual-month flags
+The cash view, charts, unusual-month flags
 and the test of the flag rules on Census data are planned in
 `docs/ROADMAP.md`. They are not in this version, and no result for them is
 claimed.
