@@ -11,6 +11,7 @@ from pathlib import Path
 from . import __version__, kpi_sql, rule_eval
 from .cancellations import match_cancellations
 from .clean import CleanResult, clean
+from .export import export_csv
 from .expenses import ExpenseResult, clean_expenses, expense_source, read_expenses
 from .reconcile import TOLERANCE, LibreOfficeNotFound, reconcile
 from .reader import read_sheet
@@ -202,6 +203,11 @@ def cmd_build(args) -> int:
         print(f"  {t.line_type:<10} lines: {t.lines:>6,}  amount: {t.amount:>12,.2f}")
     print(match_cancellations(result.accepted).summary())
     print(f"wrote {path}")
+    if args.export_csv:
+        report = export_csv(args.export_csv, result, totals, months, kpi_sql.period(con),
+                            expenses)
+        for line in report.summary():
+            print(line)
     return EXIT_OK
 
 
@@ -285,6 +291,10 @@ def build_parser() -> argparse.ArgumentParser:
                                 "balance is not available")
         if name == "build":
             p.add_argument("-o", "--output", default="kpi_workbook.xlsx")
+            p.add_argument("--export-csv", metavar="DIR",
+                           help="also write clean_data.csv, rejected_rows.csv and "
+                                "summary.csv to DIR; text that a spreadsheet would read "
+                                "as a formula gets an apostrophe in front")
         if name == "reconcile":
             p.add_argument("--workbook", help="workbook made by `build` from the same input "
                                               "(default: build one in a temporary folder)")

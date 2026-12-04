@@ -513,23 +513,30 @@ def _write_line_types(ws, last_clean_row: int) -> None:
         ws.column_dimensions[col].width = width
 
 
-def _write_rejected(ws, result: CleanResult, expenses: ExpenseResult | None = None) -> None:
-    _header(ws, REJECTED_HEADERS)
+def rejected_records(result: CleanResult, expenses: ExpenseResult | None = None
+                     ) -> list[tuple[str, int, str, str, str, str, str]]:
+    """One record per error on a rejected sales or expense row, in the order of
+    REJECTED_HEADERS: sheet, row, column, code, reason, fix, value."""
+    records = []
     rejected = result.rejected + (expenses.rejected if expenses is not None else [])
     for rej in rejected:
         raw = record_as_text(rej.record)
         for issue in rej.issues:
-            if not issue.is_error:
-                continue
-            ws.append([None] * len(REJECTED_HEADERS))
-            r = ws.max_row
-            put_text(ws.cell(r, 1), issue.sheet)
-            ws.cell(r, 2, issue.row)
-            put_text(ws.cell(r, 3), issue.column)
-            put_text(ws.cell(r, 4), issue.code)
-            put_text(ws.cell(r, 5), issue.reason)
-            put_text(ws.cell(r, 6), issue.fix)
-            put_text(ws.cell(r, 7), issue.value or raw.get(issue.column, ""))
+            if issue.is_error:
+                records.append((issue.sheet, issue.row, issue.column, issue.code,
+                                issue.reason, issue.fix,
+                                issue.value or raw.get(issue.column, "")))
+    return records
+
+
+def _write_rejected(ws, result: CleanResult, expenses: ExpenseResult | None = None) -> None:
+    _header(ws, REJECTED_HEADERS)
+    for r, record in enumerate(rejected_records(result, expenses), start=2):
+        for c, value in enumerate(record, 1):
+            if c == 2:
+                ws.cell(r, c, value)
+            else:
+                put_text(ws.cell(r, c), value)
     for col, width in zip("ABCDEFG", (24, 7, 12, 7, 32, 70, 24)):
         ws.column_dimensions[col].width = width
 

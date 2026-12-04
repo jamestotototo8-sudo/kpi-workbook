@@ -35,6 +35,7 @@ cli-tool; UI: spreadsheet; stack: Python, openpyxl (reading, formulas, native Ex
 - flags: stated rules (fixed month-over-month threshold, year-over-year change, median/MAD on year-over-year change), with partial months marked and excluded
 - rule_eval: compares the flag rules on the Census series and writes the findings
 - workbook: builds the Dashboard, Summary, Monthly, Flags, Clean Data, Rejected Rows and Definitions sheets with live formulas and charts, escaping text that could be read as a formula
+- export: writes the cleaned data, rejected rows and KPI totals as CSV, with formula-like text escaped by an apostrophe
 - reconcile: recalculates the workbook and compares each KPI cell with the SQL result
 - cli: template, validate, build, evaluate-rules and reconcile commands
 - docs/HOW_IT_WORKS.md: each KPI and rule with a worked example a business student can explain

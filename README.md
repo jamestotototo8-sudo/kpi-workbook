@@ -21,7 +21,9 @@ Census retail sales. The Dashboard has two native Excel charts, net revenue
 by month and month-over-month growth, drawn from the Monthly sheet. The
 workbook opens on a one-page Summary for the owner (headline KPIs, data
 quality, unusual months) and ends with a Definitions sheet that states every
-KPI, rule and code in plain words.
+KPI, rule and code in plain words. `build --export-csv DIR` also writes the
+cleaned lines, the rejected rows and the KPI totals as CSV files, with any
+text a spreadsheet would run as a formula escaped.
 
 ## Problem
 
@@ -131,7 +133,19 @@ revenue number nobody can trace back to the lines it came from.
    example. The rows come from `definitions.py`, which takes the rule
    sentences, line-type reasons and code fixes from the modules that use
    them. `reconcile` checks that each Summary value equals the cell it copies.
-15. **Undefined is not zero.** AOV with no orders, growth after a month with
+15. **CSV export, safe to open.** `build --export-csv DIR` writes
+   `clean_data.csv` (the accepted lines in the template's column names, with
+   month, line type and amount), `rejected_rows.csv` (the Rejected Rows
+   sheet) and `summary.csv` (data quality, the period and every SQL total;
+   a KPI that cannot be measured holds its reason, as in the workbook). A
+   CSV has no cell types, so a spreadsheet would run a text field such as
+   `=HYPERLINK(...)` or `-2+3` as a formula (CSV injection). Any text field
+   starting with `=`, `+`, `-`, `@`, a tab or a carriage return is written
+   with an apostrophe in front; a field that already starts with an
+   apostrophe gets a second one, so dropping one leading apostrophe always
+   gives back the original. Numbers are written as numbers and never
+   escaped, so a return of `-1` stays a number.
+16. **Undefined is not zero.** AOV with no orders, growth after a month with
    zero or negative revenue, margin % in a month without costed revenue, and
    the repeat rate in the first month or a month without customers, are shown
    as `n/a`, never as 0.
@@ -156,6 +170,9 @@ flowchart LR
     CA --> W
     V --> C[clean.py<br/>accept / quarantine,<br/>row conservation]
     C --> Q[kpi_sql.py<br/>SQLite views]
+    C --> EX[export.py<br/>clean data, rejected rows,<br/>summary as escaped CSV]
+    Q --> EX
+    EX --> CSV[[CSV files]]
     C --> W[workbook.py<br/>Summary, Dashboard, Monthly, Flags,<br/>Line Types, Clean Data, Expenses,<br/>Rejected Rows, Unmatched Cancellations,<br/>Definitions]
     D[definitions.py<br/>every KPI and rule<br/>in plain words] --> W
     Q --> W
@@ -180,6 +197,7 @@ flowchart LR
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
 | `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, cash in, cash out and running balance, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas, the printable Summary and the Definitions sheet; write input text safely as text |
+| `export.py` | write clean_data.csv, rejected_rows.csv and summary.csv; escape formula-like text; read them back |
 | `definitions.py` | each KPI, rule, code and line type in plain words, with its HOW_IT_WORKS section |
 | `flags.py` | the three unusual-month rules on the monthly net revenue series, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |
 | `rule_eval.py` | run the three flag rules on the Census series; flags per 100 months, seasonal share, 2020 shock caught |
@@ -432,6 +450,29 @@ must give the reason, as the margin cells do. The chart column (Monthly AH)
 is not counted as a KPI cell: `reconcile` checks it separately, and `#N/A`
 there is accepted only in a month whose growth SQL leaves undefined.
 
+### CSV export on the UCI extract
+
+    kpi-workbook build data/sample/online_retail_ii_sample.csv --mapping uci -o out/uci.xlsx --max-messages 0 --export-csv out/uci_csv
+
+prints `wrote out/uci_csv/clean_data.csv (18,323 rows, 0 text fields escaped)`,
+`wrote out/uci_csv/rejected_rows.csv (646 rows, 0 text fields escaped)` and
+`wrote out/uci_csv/summary.csv (37 rows, 0 text fields escaped)`. No text
+field of the real extract starts with `=`, `+`, `-` or `@`, so nothing needed
+escaping there; the escape is tested on made-up rows instead. On the made-up
+cash files one value is escaped: the refund typed as `-5.00` in the expense
+sheet (rejected E110) is written `'-5.00` in rejected_rows.csv. The amounts
+of the four revenue line types in clean_data.csv add up to 420,442.17, the
+net revenue in summary.csv. Writing the three files took 0.11 seconds
+(median of 5 runs, macOS on Apple silicon); clean_data.csv is 2.1 MB.
+
+Tests (`tests/test_export.py`) read the files back: clean_data.csv run
+through the tool's own checks gives the same accepted lines, row numbers
+included; every summary value equals the SQL figure exactly; rejected_rows.csv
+equals the Rejected Rows sheet cell for cell; and formula-like text in every
+text column comes back as typed. With LibreOffice installed, a test imports
+the exported files into Calc and finds no formula cell, while a control file
+holding an unescaped `=1+1` does give one.
+
 Speed, from `python benchmarks/bench.py` (median of 5 runs, Python 3.12.14,
 macOS on Apple silicon; full output in `benchmarks/results.json`):
 
@@ -464,6 +505,9 @@ Requires Python 3.10 or newer.
                                                        # with an Expenses sheet in the same
                                                        # file: cash in, cash out and balance
     kpi-workbook build my_sales.csv --expenses my_expenses.csv --opening-balance 2500 -o kpis.xlsx
+    kpi-workbook build my_sales.csv -o kpis.xlsx --export-csv out/csv
+                                                       # also clean_data.csv, rejected_rows.csv
+                                                       # and summary.csv
     kpi-workbook reconcile my_sales.xlsx --workbook kpis.xlsx
                                                        # recalculate; exit 4 if a KPI differs
                                                        # (give it the same --expenses and
@@ -551,6 +595,13 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   on purpose: `05/01/2024` is ambiguous.
 - Duplicate detection treats lines identical in every column as copies. A real
   second identical sale on the same order at the same minute would be rejected.
+- The CSV apostrophe is a guard, not a hidden marker. LibreOffice Calc
+  shows it as part of the text (`'=1+1`), checked by the test above; how
+  Excel and Google Sheets show it has not been checked. A tool that reads the CSV
+  as data, not as a spreadsheet, sees the apostrophe and must drop one
+  leading apostrophe itself (`kpi_workbook.export.read_export` does).
+  Expense rows that were accepted are not exported yet; their totals are in
+  summary.csv.
 - Amounts are added as floating-point numbers and shown to 2 decimals.
 - Cancellation matching needs the same customer_id and the same product_id.
   A cancellation without a customer ID cannot be checked and is listed as
