@@ -6,6 +6,7 @@ rejected, and :class:`CleanResult` checks that the counts add up.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -57,7 +58,11 @@ def _duplicate_key(line: SaleLine) -> tuple:
             line.description, line.quantity, line.unit_price, line.unit_cost, line.country)
 
 
-def clean(sheet: RawSheet) -> CleanResult:
+def clean(sheet: RawSheet, run_date: dt.date | None = None,
+          date_from: dt.date | None = None) -> CleanResult:
+    """Check every row. Order dates after `run_date` (default: today) are
+    rejected with E112 and, when `date_from` is given, dates before it with E113."""
+    run_date = run_date or dt.date.today()
     has_cost = "unit_cost" in sheet.columns.values()
     result = CleanResult(sheet=sheet.sheet, has_cost=has_cost,
                          file_issues=check_columns(sheet), rows_read=len(sheet.rows))
@@ -70,7 +75,7 @@ def clean(sheet: RawSheet) -> CleanResult:
 
     seen: dict[tuple, int] = {}
     for row, record in sheet.rows:
-        line, issues = check_row(sheet.sheet, row, record, has_cost)
+        line, issues = check_row(sheet.sheet, row, record, has_cost, run_date, date_from)
         if line is not None:
             key = _duplicate_key(line)
             if key in seen:

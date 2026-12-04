@@ -4,12 +4,22 @@ Every problem is reported with the sheet, the spreadsheet row number (the
 header is row 1) and the column, so the person who owns the file can find and
 correct it. Codes starting with E stop a row from being used; codes starting
 with W are warnings and the row is still used. Rows of the optional Expenses
-sheet go through the same date, blank and number checks, plus E110 and E111.
+sheet go through the same date, blank and number checks (including E114 and
+E115), plus E110 and E111.
+
+Three habits of exported files are named rather than lumped in with
+"not readable": a date sent as an Excel serial number (E114), a price written
+with a decimal comma such as '2,50' (E115), and dates that cannot belong to
+the run, after the run date (E112) or before a stated --from date (E113).
+None of them is converted silently: a serial number depends on the date
+system of the file that produced it, and '1,234' means 1.234 in Germany and
+1234 in the UK.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass
 
 from .line_types import PRODUCT, classify
@@ -46,6 +56,19 @@ CODES: dict[str, tuple[str, str]] = {
              "The cash view covers the sales file's period only. State a wider period "
              "with --period-start / --period-end if the sales file covers it, or keep "
              "the expense for the file of its own period."),
+    "E112": ("date is after the run date",
+             "A sale cannot be dated after the day the file is checked: correct the "
+             "year, or the day and month if the export swapped them."),
+    "E113": ("date is before the --from date",
+             "The line is older than the first day stated for this run: keep it for "
+             "the file of its own period, or give an earlier --from date."),
+    "E114": ("date sent as an Excel serial number",
+             "Format the column as a date (YYYY-MM-DD) before exporting. The number is "
+             "not converted because a file using Excel's 1904 date system counts "
+             "1,462 days differently."),
+    "E115": ("number written with a decimal comma",
+             "Use a dot for decimals and no thousands separator, e.g. 2.50 for '2,50', "
+             "or export with the dot as the decimal sign."),
     "W201": ("customer_id is blank",
              "Kept for revenue, but the line cannot count towards repeat customers."),
     "W202": ("unit_cost is blank on a product line",
@@ -54,6 +77,16 @@ CODES: dict[str, tuple[str, str]] = {
 }
 
 DATE_FORMATS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S")
+
+# Excel's 1900 date system: serial 25569 is 1970-01-01 and 73050 is 2099-12-31.
+# A plain number in that range in a date column is read as a serial (E114);
+# other numbers, such as 20240115, stay E102.
+SERIAL_FIRST, SERIAL_LAST = 25569, 73050
+EXCEL_EPOCH = dt.datetime(1899, 12, 30)  # serial 0, allowing for Excel's 1900 leap-year bug
+_SERIAL_TEXT = re.compile(r"\d+(\.\d+)?")
+# '2,50', '-3,99', '1.234,50': one or two digits after a comma. '1,234' is left
+# as E104 because it is a thousands separator in the UK and US.
+_DECIMAL_COMMA = re.compile(r"[+-]?(\d{1,3}(\.\d{3})+|\d+),\d{1,2}")
 
 
 @dataclass(frozen=True)
@@ -147,6 +180,38 @@ def parse_date(value: object) -> dt.datetime | None:
     return None
 
 
+def excel_serial(value: object) -> float | None:
+    """The value as an Excel date serial number, or None if it does not look like one."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif _SERIAL_TEXT.fullmatch(as_text(value)):
+        number = float(as_text(value))
+    else:
+        return None
+    return number if SERIAL_FIRST <= number <= SERIAL_LAST else None
+
+
+def serial_reading(serial: float) -> str:
+    """How the serial reads in the 1900 date system, for the message; never used as data."""
+    day = (EXCEL_EPOCH + dt.timedelta(days=int(serial))).date().isoformat()
+    return f"{as_text(serial)}, which would be {day} in Excel's 1900 date system"
+
+
+def date_problem(value: object) -> tuple[str, str]:
+    """Code and shown value for a date parse_date could not read: E114 or E102."""
+    serial = excel_serial(value)
+    if serial is not None:
+        return "E114", serial_reading(serial)
+    return "E102", as_text(value)
+
+
+def number_problem(value: object) -> str:
+    """Code for a number parse_number could not read: E115 or E104."""
+    return "E115" if _DECIMAL_COMMA.fullmatch(as_text(value)) else "E104"
+
+
 def parse_number(value: object) -> float | None:
     if isinstance(value, bool):
         return None
@@ -180,8 +245,9 @@ def check_expense_row(sheet_name: str, row: int, record: dict[str, object]
     the row repeats an earlier one (E108) are checked in expenses.py."""
     issues: list[Issue] = []
 
-    def add(column: str, code: str) -> None:
-        issues.append(Issue(sheet_name, row, column, code, as_text(record.get(column))))
+    def add(column: str, code: str, shown: str | None = None) -> None:
+        issues.append(Issue(sheet_name, row, column, code,
+                            as_text(record.get(column)) if shown is None else shown))
 
     for name in REQUIRED_EXPENSE_COLUMNS:
         if as_text(record.get(name)) == "":
@@ -192,13 +258,13 @@ def check_expense_row(sheet_name: str, row: int, record: dict[str, object]
     if "date" not in blank:
         day = parse_date(record["date"])
         if day is None:
-            add("date", "E102")
+            add("date", *date_problem(record["date"]))
 
     amount = None
     if "amount" not in blank:
         amount = parse_number(record["amount"])
         if amount is None:
-            add("amount", "E104")
+            add("amount", number_problem(record["amount"]))
         elif amount <= 0:
             add("amount", "E110")
 
@@ -209,12 +275,17 @@ def check_expense_row(sheet_name: str, row: int, record: dict[str, object]
 
 
 def check_row(sheet_name: str, row: int, record: dict[str, object],
-              has_cost: bool) -> tuple[SaleLine | None, list[Issue]]:
-    """Check one data row; return the parsed line (None if any E-issue) and all issues."""
+              has_cost: bool, run_date: dt.date | None = None,
+              date_from: dt.date | None = None) -> tuple[SaleLine | None, list[Issue]]:
+    """Check one data row; return the parsed line (None if any E-issue) and all issues.
+
+    An order date after `run_date` is E112 and one before `date_from` is E113;
+    each check is skipped when its date is None."""
     issues: list[Issue] = []
 
-    def add(column: str, code: str) -> None:
-        issues.append(Issue(sheet_name, row, column, code, as_text(record.get(column))))
+    def add(column: str, code: str, shown: str | None = None) -> None:
+        issues.append(Issue(sheet_name, row, column, code,
+                            as_text(record.get(column)) if shown is None else shown))
 
     for name in REQUIRED_SALES_COLUMNS:
         if as_text(record.get(name)) == "":
@@ -225,7 +296,11 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
     if "order_date" not in blank:
         order_date = parse_date(record["order_date"])
         if order_date is None:
-            add("order_date", "E102")
+            add("order_date", *date_problem(record["order_date"]))
+        elif run_date is not None and order_date.date() > run_date:
+            add("order_date", "E112")
+        elif date_from is not None and order_date.date() < date_from:
+            add("order_date", "E113")
 
     quantity = None
     if "quantity" not in blank:
@@ -239,7 +314,7 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
     if "unit_price" not in blank:
         unit_price = parse_number(record["unit_price"])
         if unit_price is None:
-            add("unit_price", "E104")
+            add("unit_price", number_problem(record["unit_price"]))
         elif unit_price < 0:
             add("unit_price", "E107")
         elif unit_price == 0:
@@ -249,7 +324,7 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
     if has_cost and as_text(record.get("unit_cost")) != "":
         unit_cost = parse_number(record["unit_cost"])
         if unit_cost is None:
-            add("unit_cost", "E104")
+            add("unit_cost", number_problem(record["unit_cost"]))
         elif unit_cost < 0:
             add("unit_cost", "E107")
 

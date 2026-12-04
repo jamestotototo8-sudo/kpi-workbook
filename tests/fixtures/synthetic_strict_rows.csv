@@ -1,0 +1,11 @@
+order_id,order_date,customer_id,product_id,description,quantity,unit_price,unit_cost,country
+T1,2024-03-01,C1,P1,good line,2,2.50,1.00,DE
+T2,2024-07-01,C1,P1,dated after the run date,1,2.50,1.00,DE
+T3,2023-12-31,C1,P1,dated before the from date,1,2.50,1.00,DE
+T4,45352,C2,P1,date sent as an Excel serial,1,2.50,1.00,DE
+T5,2024-03-02,C2,P1,price with a decimal comma,1,"2,50",1.00,DE
+T6,2024-03-03,C2,P1,cost with a decimal comma,1,2.50,"1,00",DE
+T7,2024-03-04,C2,P1,thousands separator is not a decimal comma,1,"1,234",1.00,DE
+T8,20240305,C2,P1,YYYYMMDD number is not a serial,1,2.50,1.00,DE
+T9,2024-06-30 18:00,C3,P1,on the run date,1,2.50,1.00,DE
+T10,2024-01-01,C3,P1,on the from date,1,2.50,1.00,DE

@@ -23,7 +23,8 @@ EXIT_NOT_RECONCILED, EXIT_NO_LIBREOFFICE = 4, 5
 
 
 def _load(args) -> CleanResult:
-    return clean(read_sheet(args.input, mapping=args.mapping, sheet=args.sheet))
+    return clean(read_sheet(args.input, mapping=args.mapping, sheet=args.sheet),
+                 run_date=args.run_date, date_from=args.date_from)
 
 
 def _print_quality(result: CleanResult, max_messages: int) -> None:
@@ -282,6 +283,12 @@ def build_parser() -> argparse.ArgumentParser:
                        help="first day the file covers (default: first order date)")
         p.add_argument("--period-end", type=date.fromisoformat, metavar="YYYY-MM-DD",
                        help="last day the file covers (default: last order date)")
+        p.add_argument("--from", dest="date_from", type=date.fromisoformat,
+                       metavar="YYYY-MM-DD",
+                       help="reject sales lines dated before this day (E113)")
+        p.add_argument("--run-date", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                       help="day the file is checked; sales lines dated after it are "
+                            "rejected (E112) (default: today)")
         p.add_argument("--expenses", metavar="FILE",
                        help="expense file (.csv or .xlsx) with date, category, amount "
                             "(default: the Expenses sheet of an .xlsx input, if any)")
