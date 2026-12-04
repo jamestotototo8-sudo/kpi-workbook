@@ -9,8 +9,9 @@ discounts and adjustments, with fees and test lines kept out), orders, average
 order value and month-over-month growth work end to end, cancellations without a
 matching sale are listed, gross margin is shown when unit cost is supplied, the
 repeat-customer rate is shown with the share of revenue that has no customer
-ID, and the workbook formulas are checked against SQL after recalculation in
-LibreOffice. The cash view, year-over-year growth, charts and unusual-month
+ID, year-over-year growth is shown with partial first and last months marked
+and kept out of growth, and the workbook formulas are checked against SQL
+after recalculation in LibreOffice. The cash view, charts and unusual-month
 flags are planned in `docs/ROADMAP.md`.
 
 ## Problem
@@ -59,15 +60,23 @@ revenue number nobody can trace back to the lines it came from.
    with a blank customer_id (warning W201) cannot be counted at all, so the
    net revenue on them, and its share of net revenue, is written beside the
    rate. The first month of a file has no earlier month, so its rate is `n/a`.
-8. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
+8. **Partial months and year-over-year growth.** The data period runs from
+   the first to the last order date, or as stated with `--period-start` and
+   `--period-end`. A first or last month the period does not cover in full is
+   labelled `partial` with its days (UCI ends on 2011-12-09: 9 of 31 days).
+   It is shown, but month-over-month and year-over-year growth (same month
+   last year) are `n/a` whenever either month is partial, and year-over-year
+   is `n/a` with under 12 months of history. The Dashboard reports growth for
+   the latest full month.
+9. **KPIs again as spreadsheet formulas.** The workbook does not paste numbers:
    the Monthly sheet uses `SUMIFS` over the Clean Data sheet (filtered by
    month and line type), and the
    Dashboard adds up the Monthly sheet, so every figure can be traced to rows.
-9. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
+10. **Reconcile.** `kpi-workbook reconcile` opens the workbook in LibreOffice
    (headless), recalculates every formula and compares each KPI cell with the
    SQL result within 0.005. It also looks for `#REF!`, `#DIV/0!`, `#VALUE!` and
    other error cells on every sheet.
-10. **Undefined is not zero.** AOV with no orders, growth after a month with
+11. **Undefined is not zero.** AOV with no orders, growth after a month with
    zero or negative revenue, margin % in a month without costed revenue, and
    the repeat rate in the first month or a month without customers, are shown
    as `n/a`, never as 0.
@@ -105,7 +114,7 @@ flowchart LR
 | `line_types.py` | the product_id code table: product, postage, discount, adjustment, fee or test, and why |
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
-| `kpi_sql.py` | load lines into SQLite; monthly KPIs, gross margin, repeat customers, totals and line-type totals as SQL views |
+| `kpi_sql.py` | load lines into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
@@ -147,6 +156,8 @@ online giftware retailer, 2009-12 to 2011-12; about 1 in 50 invoices, see
 | customers with a sale / repeat customers | 585 / 89 |
 | repeat-customer rate | 15.2% |
 | net revenue without a customer ID (GBP, share of net revenue) | 42,006.56 (10.0%) |
+| data period / partial months | 2009-12-01 to 2011-12-09 / 2011-12 (9 of 31 days) |
+| latest full month: month-over-month / year-over-year growth | 2011-11: -33.8% / -6.7% |
 
 What the line types changed, measured on the same extract before and after:
 net revenue went from 420,300.15 to 420,442.17 (+142.02: the -164.52 of bank
@@ -193,6 +204,29 @@ In single months of the extract the share without a customer ID runs from
 -6.9% to 59.2%: a negative share comes from manual credit lines without a
 customer ID in a month with little other anonymous revenue.
 
+### A 9-day December on the full UCI file
+
+Each year sheet of the full file ends on the 9th of December, so its last
+month is partial. From the same two `build` commands as above, which print
+the period, the partial month and the latest full month with their net
+revenue:
+
+| year sheet | partial month | its net revenue (GBP) | latest full month | its net revenue (GBP) | plain month-over-month | per day: December / November |
+|---|---|---|---|---|---|---|
+| Year 2009-2010 | 2010-12, 9 of 31 days | 415,590.28 | 2010-11 | 1,416,682.20 | -70.7% | 46,176.70 / 47,222.74 (-2.2%) |
+| Year 2010-2011 | 2011-12, 9 of 31 days | 463,227.46 | 2011-11 | 1,474,189.80 | -68.6% | 51,469.72 / 49,139.66 (+4.7%) |
+
+The last two columns are worked out from those figures (net revenue / days
+covered). A plain month-over-month figure would report a fall of about 70%
+in both Decembers; per day, sales were within 5% of November. The tool now
+shows those Decembers as `partial` with `n/a` growth, and the Dashboard
+reports November's growth instead (+31.0% and +35.7%). Year-over-year growth
+is `n/a` on both sheets: each holds 13 months, and the only month with a
+year before it is the partial December. On the committed extract it is
+measured for the 12 months 2010-12 to 2011-11. Those extract figures swing
+from -71.0% to +344.0% because the extract keeps 1 invoice in 50; they show
+the calculation, not the shop's growth.
+
 ### Cancellations without a matching sale on the full UCI file
 
 Each year sheet of the full file (in `data/raw/`, not committed) is a real
@@ -225,18 +259,21 @@ of each line type, with SQL:
 
 | input | KPI cells compared | matched (tolerance 0.005) | error cells |
 |---|---|---|---|
-| UCI extract, 25 months | 584 | 584 | 0 |
-| synthetic fixture, 6 months | 166 | 166 | 0 |
-| synthetic line-type fixture, 2 months | 78 | 78 | 0 |
-| synthetic partly costed fixture, 3 months | 100 | 100 | 0 |
-| synthetic repeat-customer fixture, 4 months | 122 | 122 | 0 |
+| UCI extract, 25 months | 686 | 686 | 0 |
+| synthetic fixture, 6 months | 192 | 192 | 0 |
+| synthetic line-type fixture, 2 months | 88 | 88 | 0 |
+| synthetic partly costed fixture, 3 months | 114 | 114 | 0 |
+| synthetic repeat-customer fixture, 4 months | 140 | 140 | 0 |
+| synthetic partial-month fixture, 15 months | 426 | 426 | 0 |
 
-A month has 22 KPI cells (gross sales, returns, product revenue, postage,
+A month has 26 KPI cells (gross sales, returns, product revenue, postage,
 discounts, adjustments, net revenue, orders, AOV, growth, fees, test lines,
 revenue with unit cost, cost of goods, gross margin, margin %, cost coverage,
 customers, repeat customers, repeat rate, net revenue without customer ID and
-its share), the Dashboard has 22 more and the Line Types sheet 6 x 2 (lines,
-amount), so 25 x 22 + 22 + 12 = 584. Recalculation took 1.6 seconds. `n/a`
+its share, year-over-year growth, days in month, days covered and the
+full/partial status), the Dashboard has 24 (the totals, and the latest full
+month with its two growth figures) and the Line Types sheet 6 x 2 (lines,
+amount), so 25 x 26 + 24 + 12 = 686. Recalculation took 1.6 seconds. `n/a`
 cells count as matched only when SQL also has no value, and without cost data
 the margin cells must read `not available: no cost data`. The fixture rows
 come from `kpi-workbook reconcile tests/fixtures/<file>.csv`. CI runs the same
@@ -267,6 +304,9 @@ Requires Python 3.10 or newer.
     kpi-workbook template sales_template.xlsx          # blank template + column help
     kpi-workbook validate my_sales.csv                 # list problems; exit 3 if rows rejected
     kpi-workbook build my_sales.xlsx -o kpis.xlsx      # write the KPI workbook
+    kpi-workbook build my_sales.xlsx -o kpis.xlsx --period-start 2024-01-01 --period-end 2024-06-30
+                                                       # the file covers whole months, although
+                                                       # the first sale was on the 3rd
     kpi-workbook reconcile my_sales.xlsx --workbook kpis.xlsx
                                                        # recalculate; exit 4 if a KPI differs
 
@@ -283,9 +323,15 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 ## Limitations
 
-- Only revenue, orders, AOV, month-over-month growth, gross margin and the
-  repeat-customer rate exist so far. The cash view, year-over-year growth,
+- Only revenue, orders, AOV, month-over-month and year-over-year growth,
+  gross margin and the repeat-customer rate exist so far. The cash view,
   charts and flags are not built yet, and no result is claimed for them.
+- Without a stated period, a month counts as partial when the first sale is
+  after its 1st or the last sale before its last day. A shop that sold nothing
+  on 1 January would see a whole January marked partial; state the period
+  with `--period-start` / `--period-end` when the export covers whole months.
+  Days are calendar days: a month that ends on a Sunday the shop is closed is
+  still partial if the data stops on the Saturday.
 - "Repeat" means repeat within the file. A customer who last bought the day
   before the file starts counts as new, so early months understate the rate,
   and a sampled extract understates it a lot (15.2% against about 62% on the
@@ -299,7 +345,8 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 - `reconcile` needs LibreOffice (`apt install libreoffice-calc`, or the
   installer from libreoffice.org; set `KPI_WORKBOOK_SOFFICE` if it is not on the
   PATH). The formulas are recalculated by LibreOffice only. They use just
-  `SUM`, `SUMIFS`, `COUNTIF`, `IF` and `ISNUMBER`, which Excel and Google
+  `SUM`, `SUMIFS`, `COUNTIF`, `IF`, `OR`, `AND`, `ISNUMBER`, `ISBLANK`, `MIN`,
+  `MAX`, `DATE`, `DAY`, `VALUE`, `LEFT` and `RIGHT`, which Excel and Google
   Sheets also support, but no automatic check runs in Excel or Google Sheets.
 - Line types are set from a fixed table of product_id codes taken from the
   UCI file. Another shop's export with its own postage or fee codes is read as

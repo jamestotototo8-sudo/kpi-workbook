@@ -5,16 +5,18 @@ been calculated when the file is saved. This module:
 
 1. opens the file in LibreOffice without a window (headless), forces a full
    recalculation and saves a copy with the calculated values;
-2. reads every KPI cell of the Monthly sheet (22 per month: gross sales,
+2. reads every KPI cell of the Monthly sheet (26 per month: gross sales,
    returns, product revenue, postage, discounts, adjustments, net revenue,
    orders, AOV, growth, fees, test lines, revenue with cost, cost of goods,
    gross margin, margin %, cost coverage, customers, repeat customers, repeat
-   rate, net revenue without customer ID and its share), of the Dashboard
-   (the 22 headline KPIs) and of the Line Types sheet (lines and amount per
+   rate, net revenue without customer ID and its share, year-over-year growth,
+   days in month, days covered and the full/partial label), of the Dashboard
+   (the 24 headline KPIs) and of the Line Types sheet (lines and amount per
    type);
 3. compares each one with the value from kpi_sql. Two numbers match when they
    differ by at most TOLERANCE (half a penny, or 0.005 for a ratio).
    'n/a' matches only 'n/a': an undefined KPI must not come back as a number.
+   A text KPI (the 'full'/'partial' label, the latest full month) must be equal.
    Without cost data the margin cells must read 'not available: no cost data';
 4. scans every cell of every sheet for spreadsheet errors such as #REF!,
    #DIV/0! or #VALUE!.
@@ -35,7 +37,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from .kpi_sql import LineTypeTotal, MonthKpi, Totals
+from .kpi_sql import LineTypeTotal, MonthKpi, Totals, latest_full_month
 from .workbook import NO_COST_DATA, NOT_AVAILABLE
 
 TOLERANCE = 0.005
@@ -48,10 +50,12 @@ MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "product_revenue",
                    "L": "fees_excluded", "M": "test_excluded", "N": "revenue_with_cost",
                    "O": "cost_of_goods", "P": "gross_margin", "Q": "margin_pct",
                    "R": "cost_coverage", "S": "customers", "T": "repeat_customers",
-                   "U": "repeat_rate", "V": "revenue_no_customer", "W": "no_customer_share"}
+                   "U": "repeat_rate", "V": "revenue_no_customer", "W": "no_customer_share",
+                   "X": "yoy_growth", "Y": "days_in_month", "Z": "days_covered",
+                   "AA": "month_status"}
 MARGIN_FIELDS = ("revenue_with_cost", "cost_of_goods", "gross_margin", "margin_pct",
                  "cost_coverage")
-# Dashboard: cell -> (label written in column A, Totals field or the last month's growth)
+# Dashboard: cell -> (label written in column A, Totals field or latest full month field)
 DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B6": ("Product revenue", "product_revenue"),
                    "B7": ("Gross sales", "gross_sales"),
@@ -61,7 +65,7 @@ DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B11": ("Adjustments", "adjustments"),
                    "B12": ("Orders", "orders"),
                    "B13": ("Average order value", "aov"),
-                   "B14": ("Latest month-over-month growth", "mom_growth"),
+                   "B14": ("Month-over-month growth, latest full month", "mom_growth"),
                    "B15": ("Fees (not in revenue)", "fees_excluded"),
                    "B16": ("Test lines (not in revenue)", "test_excluded"),
                    "B17": ("Gross margin", "gross_margin"),
@@ -73,7 +77,11 @@ DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B23": ("Repeat customers", "repeat_customers"),
                    "B24": ("Repeat-customer rate", "repeat_rate"),
                    "B25": ("Net revenue without customer ID", "revenue_no_customer"),
-                   "B26": ("Share of net revenue without customer ID", "no_customer_share")}
+                   "B26": ("Share of net revenue without customer ID", "no_customer_share"),
+                   "B27": ("Latest full month", "month"),
+                   "B28": ("Year-over-year growth, latest full month", "yoy_growth")}
+# Dashboard fields read from the latest full month instead of the totals
+LATEST_FULL_FIELDS = ("mom_growth", "month", "yoy_growth")
 # Line Types sheet: column letter -> LineTypeTotal field; one row per type from row 2
 LINE_TYPE_COLUMNS = {"D": "lines", "E": "amount"}
 
@@ -100,7 +108,7 @@ class Check:
     sheet: str
     cell: str
     kpi: str
-    expected: float | int | None   # SQL value; None means not available
+    expected: float | int | str | None   # SQL value; None means not available
     actual: object                 # value after recalculation
     na_text: str = NOT_AVAILABLE   # the text a not-available cell must hold
 
@@ -108,12 +116,15 @@ class Check:
     def matches(self) -> bool:
         if self.expected is None:
             return self.actual == self.na_text
+        if isinstance(self.expected, str):
+            return self.actual == self.expected
         if isinstance(self.actual, bool) or not isinstance(self.actual, (int, float)):
             return False
         return abs(self.actual - self.expected) <= TOLERANCE
 
     def message(self) -> str:
-        want = self.na_text if self.expected is None else f"{self.expected:.6f}"
+        want = (self.na_text if self.expected is None else repr(self.expected)
+                if isinstance(self.expected, str) else f"{self.expected:.6f}")
         return (f"{self.sheet}!{self.cell} {self.kpi}: workbook {self.actual!r}, "
                 f"SQL {want}")
 
@@ -136,6 +147,14 @@ class Report:
     @property
     def ok(self) -> bool:
         return not self.mismatches and not self.error_cells and not self.problems
+
+
+def dashboard_expected(name: str, months: list[MonthKpi], totals: Totals):
+    """The SQL value a Dashboard KPI cell must hold."""
+    if name in LATEST_FULL_FIELDS:
+        latest = latest_full_month(months)
+        return None if latest is None else getattr(latest, name)
+    return getattr(totals, name)
 
 
 def find_soffice() -> str:
@@ -211,12 +230,9 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
         if dash[f"A{ref[1:]}"].value != label:
             report.problems.append(f"Dashboard!A{ref[1:]} is {dash[f'A{ref[1:]}'].value!r}, "
                                    f"expected {label!r}")
-        if name == "mom_growth":
-            expected = months[-1].mom_growth if months else None
-        else:
-            expected = getattr(totals, name)
-        report.checks.append(Check("Dashboard", ref, name, expected, dash[ref].value,
-                                   na(name)))
+        report.checks.append(Check("Dashboard", ref, name,
+                                   dashboard_expected(name, months, totals),
+                                   dash[ref].value, na(name)))
 
     types_ws = wb["Line Types"]
     for r, t in enumerate(line_types, start=2):

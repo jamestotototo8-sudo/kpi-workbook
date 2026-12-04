@@ -13,7 +13,19 @@ adjustment, fee or test. Definitions (also in docs/HOW_IT_WORKS.md):
                     quantity > 0 in the month
 - average order value (AOV) = gross sales / orders; not available when orders = 0
 - month-over-month growth = net revenue / previous month's net revenue - 1;
-  not available when the previous month's net revenue is zero or negative
+  not available when the previous month's net revenue is zero or negative,
+  or when either month is partial (see below)
+- year-over-year growth = net revenue / net revenue of the same month one year
+  earlier - 1; not available when the file has no month 12 months earlier,
+  when that month's net revenue is zero or negative, or when either month is
+  partial
+
+Partial months: the data period runs from the first to the last order date in
+the file, unless the user states it (period_start, period_end). A month is
+partial when the period covers fewer of its days than the month has: only the
+first and the last month can be. The UCI file ends on 2011-12-09, so its
+December holds 9 of 31 days; compared with a whole November it would look like
+a collapse. Partial months are shown and labelled but never used in growth.
 
 Gross margin uses product lines that carry a unit cost; it is never estimated
 for lines without one:
@@ -45,15 +57,16 @@ is stated beside them, because a repeat rate says nothing about it:
 Overall: customers = distinct customer_ids with a sale anywhere in the file,
 repeat customers = those who bought in two or more different months.
 
-Every calendar month between the first and last order appears, with zeros for
-months that have no lines, so growth is always measured against the month
-actually before it.
+Every calendar month of the data period appears, with zeros for months that
+have no lines, so growth is always measured against the month actually before
+it (and the month 12 rows up is the same month one year earlier).
 """
 
 from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from typing import Iterable
 
 from .line_types import LINE_TYPES
@@ -81,14 +94,36 @@ CREATE TABLE sales_lines (
     amount       REAL NOT NULL
 );
 
+-- the data period: one row, or none when there are no lines and no stated period
+CREATE TABLE period (
+    start_date   TEXT NOT NULL,          -- 'YYYY-MM-DD', first day with data
+    end_date     TEXT NOT NULL,          -- 'YYYY-MM-DD', last day with data
+    stated       INTEGER NOT NULL,       -- 1 when given by the user, 0 when from the data
+    CHECK (start_date <= end_date)
+);
+
 CREATE VIEW month_spine AS
 WITH RECURSIVE months(month) AS (
-    SELECT MIN(month) FROM sales_lines
+    SELECT strftime('%Y-%m', start_date) FROM period
     UNION ALL
     SELECT strftime('%Y-%m', date(month || '-01', '+1 month')) FROM months
-    WHERE month < (SELECT MAX(month) FROM sales_lines)
+    WHERE month < (SELECT strftime('%Y-%m', end_date) FROM period)
 )
 SELECT month FROM months WHERE month IS NOT NULL;
+
+-- how many days of each month the data period covers
+CREATE VIEW monthly_coverage AS
+SELECT month, days_in_month, days_covered,
+       CASE WHEN days_covered < days_in_month THEN 'partial' ELSE 'full' END AS month_status
+FROM (
+    SELECT s.month,
+           CAST(strftime('%d', date(s.month || '-01', '+1 month', '-1 day')) AS INTEGER)
+                                                                        AS days_in_month,
+           CAST(julianday(MIN(date(s.month || '-01', '+1 month', '-1 day'), p.end_date))
+                - julianday(MAX(s.month || '-01', p.start_date)) AS INTEGER) + 1
+                                                                        AS days_covered
+    FROM month_spine s CROSS JOIN period p
+);
 
 CREATE VIEW monthly_base AS
 SELECT s.month,
@@ -122,15 +157,24 @@ SELECT s.month,
 FROM month_spine s LEFT JOIN sales_lines l ON l.month = s.month
 GROUP BY s.month;
 
+-- growth compares two whole months only: n/a when either month is partial
 CREATE VIEW monthly_kpis AS
-SELECT month, gross_sales, returns, product_revenue, postage, discounts, adjustments,
-       net_revenue, orders, lines,
-       CASE WHEN orders > 0 THEN gross_sales / orders END AS aov,
-       LAG(net_revenue) OVER (ORDER BY month)              AS prev_net_revenue,
-       CASE WHEN LAG(net_revenue) OVER (ORDER BY month) > 0
-            THEN net_revenue / LAG(net_revenue) OVER (ORDER BY month) - 1 END AS mom_growth,
-       fees_excluded, test_excluded
-FROM monthly_base;
+SELECT b.month, b.gross_sales, b.returns, b.product_revenue, b.postage, b.discounts,
+       b.adjustments, b.net_revenue, b.orders, b.lines,
+       CASE WHEN b.orders > 0 THEN b.gross_sales / b.orders END AS aov,
+       CASE WHEN c.month_status = 'full'
+             AND LAG(c.month_status) OVER w = 'full'
+             AND LAG(b.net_revenue) OVER w > 0
+            THEN b.net_revenue / LAG(b.net_revenue) OVER w - 1 END     AS mom_growth,
+       b.fees_excluded, b.test_excluded,
+       -- the spine has every month, so 12 rows back is the same month last year
+       CASE WHEN c.month_status = 'full'
+             AND LAG(c.month_status, 12) OVER w = 'full'
+             AND LAG(b.net_revenue, 12) OVER w > 0
+            THEN b.net_revenue / LAG(b.net_revenue, 12) OVER w - 1 END AS yoy_growth,
+       c.days_in_month, c.days_covered, c.month_status
+FROM monthly_base b JOIN monthly_coverage c ON c.month = b.month
+WINDOW w AS (ORDER BY b.month);
 
 -- 1 when at least one product line has a unit cost, else 0
 CREATE VIEW cost_data AS
@@ -247,6 +291,22 @@ class MonthKpi:
     repeat_rate: float | None = None
     revenue_no_customer: float = 0.0
     no_customer_share: float | None = None
+    # year-over-year growth and partial months (see the module notes)
+    yoy_growth: float | None = None
+    days_in_month: int = 0
+    days_covered: int = 0
+    month_status: str = "full"
+
+    @property
+    def partial(self) -> bool:
+        return self.month_status == "partial"
+
+
+@dataclass(frozen=True)
+class Period:
+    start: date
+    end: date
+    stated: bool  # True when given by the user, False when taken from the data
 
 
 @dataclass(frozen=True)
@@ -281,7 +341,29 @@ class LineTypeTotal:
     amount: float
 
 
-def load(lines: Iterable[SaleLine]) -> sqlite3.Connection:
+def data_period(lines: Iterable[SaleLine], start: date | None = None,
+                end: date | None = None) -> Period | None:
+    """The period the data covers: from the first to the last order date, or as
+    stated. A stated date must not cut off any line. None when there are no
+    lines and nothing is stated."""
+    days = [ln.order_date.date() for ln in lines]
+    first, last = (min(days), max(days)) if days else (None, None)
+    if start is not None and first is not None and first < start:
+        raise ValueError(f"period start {start} is after the first order date {first}")
+    if end is not None and last is not None and last > end:
+        raise ValueError(f"period end {end} is before the last order date {last}")
+    start, end, stated = start or first, end or last, start is not None or end is not None
+    if start is None or end is None:
+        return None
+    if start > end:
+        raise ValueError(f"period start {start} is after period end {end}")
+    return Period(start, end, stated)
+
+
+def load(lines: Iterable[SaleLine], period_start: date | None = None,
+         period_end: date | None = None) -> sqlite3.Connection:
+    lines = list(lines)
+    period = data_period(lines, period_start, period_end)
     con = sqlite3.connect(":memory:")
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
@@ -293,8 +375,18 @@ def load(lines: Iterable[SaleLine]) -> sqlite3.Connection:
           ln.order_date.strftime("%Y-%m"), ln.customer_id, ln.product_id, ln.line_type,
           ln.quantity,
           ln.unit_price, ln.unit_cost, ln.amount) for ln in lines))
+    if period is not None:
+        con.execute("INSERT INTO period VALUES (?,?,?)",
+                    (period.start.isoformat(), period.end.isoformat(), int(period.stated)))
     con.commit()
     return con
+
+
+def period(con: sqlite3.Connection) -> Period | None:
+    row = con.execute("SELECT start_date, end_date, stated FROM period").fetchone()
+    if row is None:
+        return None
+    return Period(date.fromisoformat(row[0]), date.fromisoformat(row[1]), bool(row[2]))
 
 
 MARGIN_FIELDS = "revenue_with_cost, cost_of_goods, gross_margin, margin_pct, cost_coverage"
@@ -303,7 +395,8 @@ REPEAT_FIELDS = ("r.customers, r.repeat_customers, r.repeat_rate, r.revenue_no_c
 MONTH_FIELDS = ("k.month, k.gross_sales, k.returns, k.product_revenue, k.postage, "
                 "k.discounts, k.adjustments, k.net_revenue, k.orders, k.lines, k.aov, "
                 "k.mom_growth, k.fees_excluded, k.test_excluded, " + MARGIN_FIELDS + ", "
-                + REPEAT_FIELDS)
+                + REPEAT_FIELDS + ", k.yoy_growth, k.days_in_month, k.days_covered, "
+                "k.month_status")
 TOTAL_FIELDS = ("t.gross_sales, t.returns, t.product_revenue, t.postage, t.discounts, "
                 "t.adjustments, t.net_revenue, t.orders, t.aov, t.fees_excluded, "
                 "t.test_excluded, " + MARGIN_FIELDS + ", " + REPEAT_FIELDS)
@@ -323,6 +416,12 @@ def totals(con: sqlite3.Connection) -> Totals:
     if row[0] is None:
         return Totals(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, None, 0.0, 0.0)
     return Totals(*row)
+
+
+def latest_full_month(months: list[MonthKpi]) -> MonthKpi | None:
+    """The last month that is not partial; None when every month is partial."""
+    full = [m for m in months if not m.partial]
+    return full[-1] if full else None
 
 
 def has_cost_data(con: sqlite3.Connection) -> bool:

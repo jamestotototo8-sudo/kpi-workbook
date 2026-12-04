@@ -10,7 +10,12 @@ Apr: C3 -10 only: gross 0, net -10, 0 orders, AOV n/a, MoM -10/41.50 - 1 = -1.24
 May: no lines at all: zeros; MoM n/a because April was negative
 Jun: O10 10: net 10, 1 order, AOV 10; MoM n/a because May was zero
 Total: gross 235, returns -45, net 190, 10 orders, AOV 23.50
+
+The lines run from 2024-01-03 to 2024-06-06. The fixture stands for the first
+half of 2024, so the tests state that period; otherwise January and June
+would be partial months and their growth n/a (tested in test_periods.py).
 """
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -20,13 +25,14 @@ from kpi_workbook.clean import clean
 from kpi_workbook.reader import read_sheet
 
 FIXTURE = Path(__file__).parent / "fixtures" / "synthetic_kpi_lines.csv"
+H1_2024 = (date(2024, 1, 1), date(2024, 6, 30))
 
 
 @pytest.fixture(scope="module")
 def con():
     result = clean(read_sheet(FIXTURE))
     assert len(result.accepted) == 18 and not result.rejected
-    return kpi_sql.load(result.accepted)
+    return kpi_sql.load(result.accepted, *H1_2024)
 
 
 def test_monthly_kpis_match_hand_calculation(con):
@@ -96,6 +102,8 @@ def test_product_only_fixture_has_nothing_outside_product_revenue(con):
 #      orders 2 (O5, O7; O6 has only postage), AOV 10, MoM 91/27.50 - 1 = 2.309091,
 #      fees -52, test 0
 # Before line types, every line counted: Jan net 65.00, Feb 39.00, total 104.00.
+# The lines run from 2024-01-05 to 2024-02-25; the tests state January and
+# February as the period so that February's growth is compared.
 
 LINE_TYPES_FIXTURE = Path(__file__).parent / "fixtures" / "synthetic_line_types.csv"
 
@@ -104,7 +112,7 @@ LINE_TYPES_FIXTURE = Path(__file__).parent / "fixtures" / "synthetic_line_types.
 def typed_con():
     result = clean(read_sheet(LINE_TYPES_FIXTURE))
     assert len(result.accepted) == 18 and not result.rejected
-    return kpi_sql.load(result.accepted)
+    return kpi_sql.load(result.accepted, date(2024, 1, 1), date(2024, 2, 29))
 
 
 def test_each_line_type_lands_in_its_own_monthly_column(typed_con):

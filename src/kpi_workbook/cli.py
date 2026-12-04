@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 from . import __version__, kpi_sql
@@ -61,6 +62,37 @@ def repeat_summary(totals: kpi_sql.Totals) -> str:
             f"{totals.revenue_no_customer:,.2f} ({_pct(totals.no_customer_share)})")
 
 
+def period_summary(con, months: list[kpi_sql.MonthKpi]) -> list[str]:
+    period = kpi_sql.period(con)
+    if period is None:
+        return []
+    how = "stated" if period.stated else "first to last order date"
+    partial = [f"{m.month} ({m.days_covered} of {m.days_in_month} days, net revenue "
+               f"{m.net_revenue:,.2f})" for m in months if m.partial]
+    lines = [f"period: {period.start} to {period.end} ({how})  partial months: "
+             + (", ".join(partial) or "none")]
+    latest = kpi_sql.latest_full_month(months)
+    if latest is None:
+        lines.append("latest full month: none, so no growth is shown")
+    else:
+        lines.append(f"latest full month: {latest.month} (net revenue "
+                     f"{latest.net_revenue:,.2f})  month-over-month growth: "
+                     f"{_pct(latest.mom_growth)}  year-over-year growth: "
+                     f"{_pct(latest.yoy_growth)}")
+    return lines
+
+
+def _load_sql(args, result: CleanResult):
+    """Load the accepted lines into SQLite with the stated period, if any.
+    Returns None (after printing why) when the period cuts off lines."""
+    try:
+        return kpi_sql.load(result.accepted, args.period_start, args.period_end)
+    except ValueError as exc:
+        print(f"stopped: {exc}. Give a period that contains every order date.",
+              file=sys.stderr)
+        return None
+
+
 def cmd_template(args) -> int:
     path = write_blank_template(args.output)
     print(f"wrote {path}")
@@ -82,10 +114,13 @@ def cmd_build(args) -> int:
     if not result.usable:
         print("not built: the file is missing required columns", file=sys.stderr)
         return EXIT_FILE_UNUSABLE
-    con = kpi_sql.load(result.accepted)
+    con = _load_sql(args, result)
+    if con is None:
+        return EXIT_FILE_UNUSABLE
     months = kpi_sql.monthly(con)
     totals = kpi_sql.totals(con)
-    path = build_workbook(result, months, args.output, Path(args.input).name)
+    path = build_workbook(result, months, args.output, Path(args.input).name,
+                          kpi_sql.period(con))
     aov = "n/a" if totals.aov is None else f"{totals.aov:,.2f}"
     print(f"months: {len(months)}  net revenue: {totals.net_revenue:,.2f}  "
           f"orders: {totals.orders:,}  AOV: {aov}")
@@ -95,6 +130,8 @@ def cmd_build(args) -> int:
           f"test lines {totals.test_excluded:,.2f}")
     print("  " + margin_summary(totals))
     print("  " + repeat_summary(totals))
+    for line in period_summary(con, months):
+        print("  " + line)
     for t in kpi_sql.line_type_totals(con):
         print(f"  {t.line_type:<10} lines: {t.lines:>6,}  amount: {t.amount:>12,.2f}")
     print(match_cancellations(result.accepted).summary())
@@ -109,12 +146,15 @@ def cmd_reconcile(args) -> int:
     if not result.usable:
         print("not reconciled: the file is missing required columns", file=sys.stderr)
         return EXIT_FILE_UNUSABLE
-    con = kpi_sql.load(result.accepted)
+    con = _load_sql(args, result)
+    if con is None:
+        return EXIT_FILE_UNUSABLE
     months, totals = kpi_sql.monthly(con), kpi_sql.totals(con)
     try:
         with tempfile.TemporaryDirectory(prefix="kpi_build_") as tmp:
             book = args.workbook or build_workbook(
-                result, months, Path(tmp) / "kpi_workbook.xlsx", Path(args.input).name)
+                result, months, Path(tmp) / "kpi_workbook.xlsx", Path(args.input).name,
+                kpi_sql.period(con))
             report = reconcile(book, months, totals, kpi_sql.line_type_totals(con))
     except LibreOfficeNotFound as exc:
         print(exc, file=sys.stderr)
@@ -156,6 +196,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--sheet", help="sheet name in an .xlsx (default: first sheet)")
         p.add_argument("--max-messages", type=int, default=20,
                        help="how many row problems to print (default 20)")
+        if name in ("build", "reconcile"):
+            p.add_argument("--period-start", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                           help="first day the file covers (default: first order date)")
+            p.add_argument("--period-end", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                           help="last day the file covers (default: last order date)")
         if name == "build":
             p.add_argument("-o", "--output", default="kpi_workbook.xlsx")
         if name == "reconcile":
