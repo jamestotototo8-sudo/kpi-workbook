@@ -13,7 +13,7 @@ from .clean import CleanResult, clean
 from .reconcile import TOLERANCE, LibreOfficeNotFound, reconcile
 from .reader import read_sheet
 from .template import MAPPINGS, write_blank_template
-from .workbook import build_workbook
+from .workbook import NO_COST_DATA, build_workbook
 
 EXIT_OK, EXIT_FILE_UNUSABLE, EXIT_ROWS_REJECTED = 0, 2, 3
 EXIT_NOT_RECONCILED, EXIT_NO_LIBREOFFICE = 4, 5
@@ -41,6 +41,18 @@ def _print_quality(result: CleanResult, max_messages: int) -> None:
     if len(result.rejected) > shown and not result.file_issues:
         print(f"... {len(result.rejected) - shown} more rejected rows; "
               f"see the Rejected Rows sheet after `build`.")
+
+
+def _pct(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.1%}"
+
+
+def margin_summary(totals: kpi_sql.Totals) -> str:
+    if totals.gross_margin is None:
+        return f"gross margin: {NO_COST_DATA}"
+    return (f"gross margin: {totals.gross_margin:,.2f}  margin %: {_pct(totals.margin_pct)}  "
+            f"cost of goods: {totals.cost_of_goods:,.2f}  revenue with unit cost: "
+            f"{totals.revenue_with_cost:,.2f}  cost coverage: {_pct(totals.cost_coverage)}")
 
 
 def cmd_template(args) -> int:
@@ -75,6 +87,7 @@ def cmd_build(args) -> int:
           f"discounts: {totals.discounts:,.2f}  adjustments: {totals.adjustments:,.2f}")
     print(f"  not in revenue: fees {totals.fees_excluded:,.2f}  "
           f"test lines {totals.test_excluded:,.2f}")
+    print("  " + margin_summary(totals))
     for t in kpi_sql.line_type_totals(con):
         print(f"  {t.line_type:<10} lines: {t.lines:>6,}  amount: {t.amount:>12,.2f}")
     print(match_cancellations(result.accepted).summary())

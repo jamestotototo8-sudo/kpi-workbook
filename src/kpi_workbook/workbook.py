@@ -6,7 +6,9 @@ Sheets:
 - Line Types    each line type, whether it counts in revenue and why, its
                 product_id codes, and its lines and amount (formulas)
 - Clean Data    the accepted lines with their line type; amount is a formula
-                (quantity x unit price)
+                (quantity x unit price). When the file has cost data, two more
+                formula columns: cost_amount (quantity x unit cost) and
+                amount_with_cost (the amount, only on lines with a unit cost)
 - Rejected Rows each quarantined row with its sheet, row, column, code, reason and fix
 - Unmatched Cancellations
                 each cancellation line with no (or not enough) earlier sale of the
@@ -34,18 +36,21 @@ from .line_types import LINE_TYPES, PRODUCT
 
 EXCEL_MAX_ROWS = 1_048_576
 NOT_AVAILABLE = "n/a"
+NO_COST_DATA = "not available: no cost data"
 HEADER_FONT = Font(bold=True, color="FFFFFF")
 HEADER_FILL = PatternFill("solid", fgColor="1F4E79")
 MONEY = "#,##0.00"
 PERCENT = "0.0%"
-QUALITY_ROW = 19  # Dashboard: KPIs in rows 5-16, data quality from row 19
+QUALITY_ROW = 24  # Dashboard: KPIs in rows 5-21, data quality from row 24
 
 CLEAN_HEADERS = ["source_row", "order_id", "order_date", "month", "customer_id",
                  "product_id", "description", "line_type", "quantity", "unit_price",
                  "unit_cost", "amount", "order_count", "country"]
+COST_HEADERS = ["cost_amount", "amount_with_cost"]  # Clean Data O, P; only with cost data
 MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postage",
                    "discounts", "adjustments", "net_revenue", "orders", "aov", "mom_growth",
-                   "fees_excluded", "test_excluded"]
+                   "fees_excluded", "test_excluded", "revenue_with_cost", "cost_of_goods",
+                   "gross_margin", "margin_pct", "cost_coverage"]
 LINE_TYPE_HEADERS = ["line_type", "in_revenue", "product_id codes", "lines", "amount",
                      "why"]
 REJECTED_HEADERS = ["sheet", "row", "column", "code", "reason", "fix", "value"]
@@ -68,8 +73,8 @@ def _header(ws, headers: list[str]) -> None:
     ws.freeze_panes = "A2"
 
 
-def _write_clean_data(ws, result: CleanResult) -> int:
-    _header(ws, CLEAN_HEADERS)
+def _write_clean_data(ws, result: CleanResult, cost_data: bool) -> int:
+    _header(ws, CLEAN_HEADERS + (COST_HEADERS if cost_data else []))
     counted: set[tuple[str, str]] = set()
     r = 1
     for line in result.accepted:
@@ -97,7 +102,12 @@ def _write_clean_data(ws, result: CleanResult) -> int:
         ws.cell(r, 12, f"=I{r}*J{r}").number_format = MONEY
         ws.cell(r, 13, 1 if first else 0)
         put_text(ws.cell(r, 14), line.country)
-    for i, width in enumerate((10, 10, 17, 9, 11, 13, 36, 11, 9, 10, 10, 11, 11, 16), 1):
+        if cost_data:
+            # blank text when the line has no unit cost, so SUMIFS skips it
+            ws.cell(r, 15, f'=IF(ISNUMBER(K{r}),I{r}*K{r},"")').number_format = MONEY
+            ws.cell(r, 16, f'=IF(ISNUMBER(K{r}),L{r},"")').number_format = MONEY
+    for i, width in enumerate((10, 10, 17, 9, 11, 13, 36, 11, 9, 10, 10, 11, 11, 16, 12, 16),
+                              1):
         ws.column_dimensions[get_column_letter(i)].width = width
     return r
 
@@ -105,13 +115,17 @@ def _write_clean_data(ws, result: CleanResult) -> int:
 def _clean_ranges(last_clean_row: int) -> dict[str, str]:
     n = max(last_clean_row, 2)
     return {name: f"'Clean Data'!${col}$2:${col}${n}" for name, col in
-            (("month", "D"), ("type", "H"), ("qty", "I"), ("amount", "L"), ("count", "M"))}
+            (("month", "D"), ("type", "H"), ("qty", "I"), ("amount", "L"), ("count", "M"),
+             ("cost", "O"), ("with_cost", "P"))}
 
 
-def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int) -> int:
+def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int, cost_data: bool) -> int:
     """Columns: A month, B gross sales, C returns, D product revenue, E postage,
     F discounts, G adjustments, H net revenue, I orders, J AOV, K growth,
-    L fees (excluded), M test lines (excluded)."""
+    L fees (excluded), M test lines (excluded), N revenue with cost,
+    O cost of goods, P gross margin, Q margin %, R cost coverage.
+
+    Without cost data N to R hold the text 'not available: no cost data'."""
     _header(ws, MONTHLY_HEADERS)
     rng = _clean_ranges(last_clean_row)
 
@@ -137,10 +151,25 @@ def _write_monthly(ws, months: list[MonthKpi], last_clean_row: int) -> int:
             ws.cell(r, 11, f'=IF(H{r - 1}<=0,"{NOT_AVAILABLE}",H{r}/H{r - 1}-1)')
         ws.cell(r, 12, total(r, "fee"))
         ws.cell(r, 13, total(r, "test"))
-        for c in (2, 3, 4, 5, 6, 7, 8, 10, 12, 13):
+        if cost_data:
+            ws.cell(r, 14, f'=SUMIFS({rng["with_cost"]},{rng["month"]},A{r},'
+                           f'{rng["type"]},"{PRODUCT}")')
+            ws.cell(r, 15, f'=SUMIFS({rng["cost"]},{rng["month"]},A{r},'
+                           f'{rng["type"]},"{PRODUCT}")')
+            ws.cell(r, 16, f"=N{r}-O{r}")
+            ws.cell(r, 17, f'=IF(N{r}<=0,"{NOT_AVAILABLE}",P{r}/N{r})')
+            ws.cell(r, 18, f'=IF(B{r}=0,"{NOT_AVAILABLE}",SUMIFS({rng["with_cost"]},'
+                           f'{rng["month"]},A{r},{rng["type"]},"{PRODUCT}",'
+                           f'{rng["qty"]},">0")/B{r})')
+        else:
+            for c in range(14, 19):
+                put_text(ws.cell(r, c), NO_COST_DATA)
+        for c in (2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15, 16):
             ws.cell(r, c).number_format = MONEY
-        ws.cell(r, 11).number_format = PERCENT
-    for col, width in zip("ABCDEFGHIJKLM", (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12, 14, 14)):
+        for c in (11, 17, 18):
+            ws.cell(r, c).number_format = PERCENT
+    for col, width in zip("ABCDEFGHIJKLMNOPQR", (10, 13, 12, 16, 11, 11, 12, 13, 9, 11, 12,
+                                                  14, 14, 17, 14, 13, 11, 13)):
         ws.column_dimensions[col].width = width
     return len(months) + 1
 
@@ -205,7 +234,8 @@ def _write_cancellations(ws, report: CancellationReport) -> None:
 
 
 def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: str,
-                     cancellations: CancellationReport) -> None:
+                     cancellations: CancellationReport, cost_data: bool,
+                     last_clean_row: int) -> None:
     ws["A1"] = "KPI workbook"
     ws["A1"].font = Font(bold=True, size=14)
     put_text(ws["A2"], f"Source: {source_name}")
@@ -241,9 +271,32 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
         ("Test lines (not in revenue)", f"=SUM(Monthly!M2:M{lr})", MONEY,
          "Test products entered to try the system: not real sales."),
     ]
+    rng = _clean_ranges(last_clean_row)
+    margin = [
+        ("Gross margin", f"=SUM(Monthly!P2:P{lr})", MONEY,
+         "Revenue with unit cost - cost of goods. Product lines with a unit cost only."),
+        ("Margin %", f'=IF(B20<=0,"{NOT_AVAILABLE}",B17/B20)', PERCENT,
+         "Gross margin / revenue with unit cost; n/a if that revenue is not above 0."),
+        ("Cost of goods", f"=SUM(Monthly!O2:O{lr})", MONEY,
+         "Quantity x unit cost on product lines with a unit cost (returns take it back)."),
+        ("Revenue with unit cost", f"=SUM(Monthly!N2:N{lr})", MONEY,
+         "Product revenue on lines that have a unit cost: what the margin is measured on."),
+        ("Cost coverage", f'=IF(B7=0,"{NOT_AVAILABLE}",SUMIFS({rng["with_cost"]},'
+                          f'{rng["type"]},"{PRODUCT}",{rng["qty"]},">0")/B7)', PERCENT,
+         "Share of gross sales on lines with a unit cost. Below 100%, the margin "
+         "covers only part of sales; lines without cost are never estimated (W202)."),
+    ]
+    if not cost_data:
+        margin = [(label, None, None, "The file has no unit cost on any product line, "
+                                      "so margin cannot be measured and is not estimated.")
+                  for label, _, _, _ in margin]
+    rows += margin
     for i, (label, formula, fmt, meaning) in enumerate(rows, start=5):
         ws.cell(i, 1, label)
-        ws.cell(i, 2, formula).number_format = fmt
+        if formula is None:
+            put_text(ws.cell(i, 2), NO_COST_DATA)
+        else:
+            ws.cell(i, 2, formula).number_format = fmt
         ws.cell(i, 3, meaning)
     ws[f"A{QUALITY_ROW}"] = "Data quality"
     ws[f"A{QUALITY_ROW}"].font = Font(bold=True)
@@ -287,12 +340,15 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     rejected_ws = wb.create_sheet("Rejected Rows")
     cancellations_ws = wb.create_sheet("Unmatched Cancellations")
     cancellations = match_cancellations(result.accepted)
-    last_clean = _write_clean_data(clean_ws, result)
-    last_month = _write_monthly(monthly_ws, months, last_clean)
+    # the SQL view decides: margin fields are None (not available) without cost data
+    cost_data = any(m.revenue_with_cost is not None for m in months)
+    last_clean = _write_clean_data(clean_ws, result, cost_data)
+    last_month = _write_monthly(monthly_ws, months, last_clean, cost_data)
     _write_line_types(line_types_ws, last_clean)
     _write_rejected(rejected_ws, result)
     _write_cancellations(cancellations_ws, cancellations)
-    _write_dashboard(dashboard, result, last_month, source_name, cancellations)
+    _write_dashboard(dashboard, result, last_month, source_name, cancellations, cost_data,
+                     last_clean)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)

@@ -6,7 +6,7 @@ from openpyxl import load_workbook
 from kpi_workbook import kpi_sql
 from kpi_workbook.clean import clean
 from kpi_workbook.reader import RawSheet, read_sheet
-from kpi_workbook.workbook import build_workbook
+from kpi_workbook.workbook import NO_COST_DATA, build_workbook
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -100,7 +100,7 @@ def test_rejected_rows_sheet_lists_reason_and_fix(tmp_path):
                            "date not readable")
     assert rows[1][6] == "05/01/2024"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(19, 35)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(24, 40)}
     assert quality["Rows read"] == 13 and quality["Rows accepted"] == 4
     assert quality["Rows rejected"] == 9 and quality["  warning W201"] == 1
 
@@ -142,8 +142,45 @@ def test_unmatched_cancellations_sheet_lists_hand_checked_lines(tmp_path):
     ]
     assert ws["I2"].value == "=G2*H2" and ws["M3"].value == "=-L3*H3"
     dash = book["Dashboard"]
-    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(19, 35)}
+    quality = {dash.cell(r, 1).value: dash.cell(r, 2).value for r in range(24, 40)}
     assert quality["Cancellation lines checked"] == 7
     assert (quality["  matched"], quality["  partly matched"], quality["  unmatched"],
             quality["  no customer"]) == (3, 1, 2, 1)
     assert quality["Value without a matching sale"] == -25.00
+
+
+def test_margin_columns_are_formulas_when_the_file_has_costs(kpi_book):
+    ws = kpi_book["Monthly"]
+    assert [ws.cell(1, c).value for c in range(14, 19)] == [
+        "revenue_with_cost", "cost_of_goods", "gross_margin", "margin_pct", "cost_coverage"]
+    assert ws["N3"].value == ("=SUMIFS('Clean Data'!$P$2:$P$19,'Clean Data'!$D$2:$D$19,A3,"
+                              "'Clean Data'!$H$2:$H$19,\"product\")")
+    assert ws["O3"].value == ("=SUMIFS('Clean Data'!$O$2:$O$19,'Clean Data'!$D$2:$D$19,A3,"
+                              "'Clean Data'!$H$2:$H$19,\"product\")")
+    assert ws["P3"].value == "=N3-O3"
+    assert ws["Q3"].value == '=IF(N3<=0,"n/a",P3/N3)'
+    assert ws["R3"].value.startswith('=IF(B3=0,"n/a",SUMIFS(\'Clean Data\'!$P$2:$P$19,')
+    assert ws["R3"].value.endswith(",'Clean Data'!$I$2:$I$19,\">0\")/B3)")
+    clean_ws = kpi_book["Clean Data"]
+    assert (clean_ws["O1"].value, clean_ws["P1"].value) == ("cost_amount", "amount_with_cost")
+    assert clean_ws["O2"].value == '=IF(ISNUMBER(K2),I2*K2,"")'
+    assert clean_ws["P2"].value == '=IF(ISNUMBER(K2),L2,"")'
+    dash = kpi_book["Dashboard"]
+    assert (dash["A17"].value, dash["B17"].value) == ("Gross margin", "=SUM(Monthly!P2:P7)")
+    assert dash["B18"].value == '=IF(B20<=0,"n/a",B17/B20)'
+
+
+def test_no_cost_column_writes_the_reason_not_a_number(tmp_path):
+    sheet = read_sheet(FIXTURES / "synthetic_kpi_lines.csv")
+    sheet.columns = {k: v for k, v in sheet.columns.items() if v != "unit_cost"}
+    book, _ = build(tmp_path, sheet)
+    ws = book["Monthly"]
+    for r in range(2, 8):
+        for c in range(14, 19):
+            cell = ws.cell(r, c)
+            assert cell.value == NO_COST_DATA == "not available: no cost data"
+            assert cell.data_type == "s"
+    dash = book["Dashboard"]
+    assert [dash[f"B{r}"].value for r in range(17, 22)] == [NO_COST_DATA] * 5
+    assert "not estimated" in dash["C17"].value
+    assert book["Clean Data"].max_column == 14  # no cost helper columns

@@ -5,13 +5,15 @@ been calculated when the file is saved. This module:
 
 1. opens the file in LibreOffice without a window (headless), forces a full
    recalculation and saves a copy with the calculated values;
-2. reads every KPI cell of the Monthly sheet (12 per month: gross sales,
+2. reads every KPI cell of the Monthly sheet (17 per month: gross sales,
    returns, product revenue, postage, discounts, adjustments, net revenue,
-   orders, AOV, growth, fees and test lines), of the Dashboard (the 12
+   orders, AOV, growth, fees, test lines, revenue with cost, cost of goods,
+   gross margin, margin % and cost coverage), of the Dashboard (the 17
    headline KPIs) and of the Line Types sheet (lines and amount per type);
 3. compares each one with the value from kpi_sql. Two numbers match when they
-   differ by at most TOLERANCE (half a penny, or 0.005 for a growth ratio).
-   'n/a' matches only 'n/a': an undefined KPI must not come back as a number;
+   differ by at most TOLERANCE (half a penny, or 0.005 for a ratio).
+   'n/a' matches only 'n/a': an undefined KPI must not come back as a number.
+   Without cost data the margin cells must read 'not available: no cost data';
 4. scans every cell of every sheet for spreadsheet errors such as #REF!,
    #DIV/0! or #VALUE!.
 
@@ -32,7 +34,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from .kpi_sql import LineTypeTotal, MonthKpi, Totals
-from .workbook import NOT_AVAILABLE
+from .workbook import NO_COST_DATA, NOT_AVAILABLE
 
 TOLERANCE = 0.005
 MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
@@ -41,7 +43,11 @@ MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
 MONTHLY_COLUMNS = {"B": "gross_sales", "C": "returns", "D": "product_revenue",
                    "E": "postage", "F": "discounts", "G": "adjustments",
                    "H": "net_revenue", "I": "orders", "J": "aov", "K": "mom_growth",
-                   "L": "fees_excluded", "M": "test_excluded"}
+                   "L": "fees_excluded", "M": "test_excluded", "N": "revenue_with_cost",
+                   "O": "cost_of_goods", "P": "gross_margin", "Q": "margin_pct",
+                   "R": "cost_coverage"}
+MARGIN_FIELDS = ("revenue_with_cost", "cost_of_goods", "gross_margin", "margin_pct",
+                 "cost_coverage")
 # Dashboard: cell -> (label written in column A, Totals field or the last month's growth)
 DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B6": ("Product revenue", "product_revenue"),
@@ -54,7 +60,12 @@ DASHBOARD_CELLS = {"B5": ("Net revenue", "net_revenue"),
                    "B13": ("Average order value", "aov"),
                    "B14": ("Latest month-over-month growth", "mom_growth"),
                    "B15": ("Fees (not in revenue)", "fees_excluded"),
-                   "B16": ("Test lines (not in revenue)", "test_excluded")}
+                   "B16": ("Test lines (not in revenue)", "test_excluded"),
+                   "B17": ("Gross margin", "gross_margin"),
+                   "B18": ("Margin %", "margin_pct"),
+                   "B19": ("Cost of goods", "cost_of_goods"),
+                   "B20": ("Revenue with unit cost", "revenue_with_cost"),
+                   "B21": ("Cost coverage", "cost_coverage")}
 # Line Types sheet: column letter -> LineTypeTotal field; one row per type from row 2
 LINE_TYPE_COLUMNS = {"D": "lines", "E": "amount"}
 
@@ -81,19 +92,20 @@ class Check:
     sheet: str
     cell: str
     kpi: str
-    expected: float | int | None   # SQL value; None means 'n/a'
+    expected: float | int | None   # SQL value; None means not available
     actual: object                 # value after recalculation
+    na_text: str = NOT_AVAILABLE   # the text a not-available cell must hold
 
     @property
     def matches(self) -> bool:
         if self.expected is None:
-            return self.actual == NOT_AVAILABLE
+            return self.actual == self.na_text
         if isinstance(self.actual, bool) or not isinstance(self.actual, (int, float)):
             return False
         return abs(self.actual - self.expected) <= TOLERANCE
 
     def message(self) -> str:
-        want = NOT_AVAILABLE if self.expected is None else f"{self.expected:.6f}"
+        want = self.na_text if self.expected is None else f"{self.expected:.6f}"
         return (f"{self.sheet}!{self.cell} {self.kpi}: workbook {self.actual!r}, "
                 f"SQL {want}")
 
@@ -165,6 +177,12 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
                 if cell.data_type == "e":
                     report.error_cells.append((ws.title, cell.coordinate, str(cell.value)))
 
+    # no cost data: SQL gives None for every margin field, the workbook the reason
+    no_cost = bool(months) and all(m.revenue_with_cost is None for m in months)
+
+    def na(name: str) -> str:
+        return NO_COST_DATA if no_cost and name in MARGIN_FIELDS else NOT_AVAILABLE
+
     monthly = wb["Monthly"]
     month_rows = sum(1 for (v,) in monthly.iter_rows(min_row=2, max_col=1, values_only=True)
                      if v is not None)
@@ -177,7 +195,8 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
                                    f"SQL month is {m.month}")
         for col, name in MONTHLY_COLUMNS.items():
             report.checks.append(Check("Monthly", f"{col}{r}", f"{m.month} {name}",
-                                       getattr(m, name), monthly[f"{col}{r}"].value))
+                                       getattr(m, name), monthly[f"{col}{r}"].value,
+                                       na(name)))
 
     dash = wb["Dashboard"]
     for ref, (label, name) in DASHBOARD_CELLS.items():
@@ -188,7 +207,8 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
             expected = months[-1].mom_growth if months else None
         else:
             expected = getattr(totals, name)
-        report.checks.append(Check("Dashboard", ref, name, expected, dash[ref].value))
+        report.checks.append(Check("Dashboard", ref, name, expected, dash[ref].value,
+                                   na(name)))
 
     types_ws = wb["Line Types"]
     for r, t in enumerate(line_types, start=2):
