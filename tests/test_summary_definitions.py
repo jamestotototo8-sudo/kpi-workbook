@@ -65,6 +65,7 @@ def test_summary_kpis_copy_the_dashboard_cell_with_the_same_label(tmp_path):
         (n,) = re.fullmatch(r"=Dashboard!B(\d+)", formula).groups()
         assert dash[f"A{n}"].value == label
         assert ws.cell(rows[label], 2).number_format == dash[f"B{n}"].number_format
+        assert ws.cell(rows[label], 2).alignment.wrap_text  # long n/a reasons wrap
     # by hand, against the Dashboard layout (KPIs from row 5, period 29-30, cash 31-35)
     assert [ws.cell(rows[k], 2).value for k in (
         "Net revenue", "Orders", "Average order value",
@@ -75,6 +76,7 @@ def test_summary_kpis_copy_the_dashboard_cell_with_the_same_label(tmp_path):
         "=Dashboard!B27", "=Dashboard!B28", "=Dashboard!B29", "=Dashboard!B30",
         "=Dashboard!B17", "=Dashboard!B24", "=Dashboard!B35"]
     assert ws.cell(rows["Net revenue"], 2).number_format == "#,##0.00"
+    assert ws.cell(rows["Period start"], 2).number_format == "yyyy-mm-dd"
     assert ws.cell(rows["Month-over-month growth, latest full month"], 2).number_format == "0.0%"
 
 
@@ -92,6 +94,7 @@ def test_summary_data_quality_and_flags_reference_the_right_cells(tmp_path):
     assert dashboard_label("Cancellation lines without a matching sale") == "  unmatched"
     assert dashboard_label("Value without a matching sale") == "Value without a matching sale"
     assert "Expense rows rejected" not in rows  # no Expenses sheet given
+    assert ws.cell(rows["Rows read"], 2).number_format == "#,##0"  # General on Dashboard
     # the count table of the Flags sheet is in rows 8-11 on this fixture
     assert [ws.cell(rows[f"Months unusual, {name} rule"], 2).value for name in (
         "month over month", "year over year", "median/MAD")] == [
