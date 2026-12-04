@@ -223,7 +223,7 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
     for ws in wb.worksheets:
         for row in ws.iter_rows():
             for cell in row:
-                if cell.data_type == "e" and not _chart_gap(ws.title, cell):
+                if cell.data_type == "e" and not _chart_no_point(ws.title, cell):
                     report.error_cells.append((ws.title, cell.coordinate, str(cell.value)))
 
     # no cost or expense data: SQL gives None, the workbook the reason
@@ -269,8 +269,8 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
     return report
 
 
-def _chart_gap(sheet: str, cell) -> bool:
-    """#N/A in Monthly AH is the chart's gap for an n/a growth, not an error."""
+def _chart_no_point(sheet: str, cell) -> bool:
+    """#N/A in Monthly AH is how the chart skips an n/a growth, not an error."""
     return (sheet == "Monthly" and cell.column_letter == CHART_GROWTH_COLUMN
             and cell.row >= 2 and cell.value == "#N/A")
 

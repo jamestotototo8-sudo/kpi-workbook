@@ -16,7 +16,7 @@ Sheets:
                 conditional formatting highlights the month, its net revenue
                 and that count when it is above 0. After it, mom_growth_chart
                 repeats month-over-month growth for the chart, with #N/A where
-                growth is n/a, so the chart leaves a gap instead of a 0%.
+                growth is n/a, so the chart has no point there instead of a 0%.
 - Flags         each unusual month under each of the three rules in flags.py,
                 with the month it was compared with, the numbers that
                 triggered it and the rule written out in full; below it, how
@@ -88,11 +88,11 @@ FLAG_COLUMN = "AG"  # Monthly: number of rules that call the month unusual
 FLAG_HIGHLIGHT_COLUMNS = ("A", "H", FLAG_COLUMN)
 NO_FLAGS = "No month is unusual under any of the three rules."
 # Monthly: month-over-month growth for the chart, #N/A where growth is n/a.
-# A line chart draws text such as "n/a" as 0 (a fake 0% month); #N/A is a gap.
+# A line chart draws text such as "n/a" as 0 (a fake 0% month); #N/A is skipped.
 CHART_GROWTH_COLUMN = "AH"
 NET_REVENUE_COLUMN, MOM_GROWTH_COLUMN = "H", "K"
-REVENUE_CHART_TITLE = "Net revenue by month (lighter bars: partial months)"
-GROWTH_CHART_TITLE = "Month-over-month growth of net revenue (full months only)"
+REVENUE_CHART_TITLE = "Net revenue by month (light bar = partial month)"
+GROWTH_CHART_TITLE = "Month-over-month growth (no point = n/a)"
 REVENUE_CHART_ANCHOR, GROWTH_CHART_ANCHOR = "E4", "E22"
 BAR_COLOUR, PARTIAL_BAR_COLOUR = "1F4E79", "F4B183"
 
@@ -690,6 +690,7 @@ def _show_axes(chart, value_format: str) -> None:
     chart.x_axis.delete = False
     chart.y_axis.delete = False
     chart.y_axis.number_format = value_format
+    chart.x_axis.tickLblPos = "low"  # month labels under the plot, not on the 0 line
     chart.legend = None
     chart.width, chart.height = 22, 8
 
@@ -702,8 +703,8 @@ def add_charts(dashboard, monthly_ws, months: list[MonthKpi]) -> None:
       partial month's bar is lighter so a 9-day December is not read as a
       collapse
     - line chart of month-over-month growth from Monthly column AH, which is
-      column K with #N/A for n/a: the line has a gap there instead of a 0%
-      point (a chart draws text as 0)
+      column K with #N/A for n/a: such a month gets no point instead of a 0%
+      point (a chart draws text as 0), and the line joins its neighbours
 
     No months, no charts."""
     if not months:
@@ -734,8 +735,11 @@ def add_charts(dashboard, monthly_ws, months: list[MonthKpi]) -> None:
                   titles_from_data=True)
     line.set_categories(months_ref)
     line.series[0].marker.symbol = "circle"
+    line.series[0].smooth = False  # a smoothed curve draws values no month had
     line.series[0].graphicalProperties.line.solidFill = BAR_COLOUR
-    line.display_blanks = "gap"
+    # LibreOffice draws #N/A as 0 unless the chart spans missing points; Excel
+    # and Google Sheets skip #N/A either way. Each real month has a marker.
+    line.display_blanks = "span"
     _show_axes(line, "0%")
     dashboard.add_chart(line, GROWTH_CHART_ANCHOR)
 

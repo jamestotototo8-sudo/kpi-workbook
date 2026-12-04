@@ -71,7 +71,7 @@ def value_book(path, months, totals, line_types, na=None):
         names = list(reconcile.MONTHLY_COLUMNS.values())
         monthly.append([m.month] + [text(n) if getattr(m, n) is None else getattr(m, n)
                                     for n in names])
-        # the chart column: growth, or the #N/A gap where growth is n/a
+        # the chart column: growth, or #N/A (no point) where growth is n/a
         monthly[f"AH{r}"] = "#N/A" if m.mom_growth is None else m.mom_growth
     for ref, (label, name) in reconcile.DASHBOARD_CELLS.items():
         dash[f"A{ref[1:]}"] = label
@@ -121,10 +121,10 @@ def test_chart_column_may_hold_na_only_where_growth_is_na(tmp_path):
     wb = value_book(tmp_path / "v.xlsx", months, totals, types)
     assert wb["Monthly"]["AH2"].data_type == "e"
     report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
-    assert report.ok and report.error_cells == []  # #N/A in AH2, AH6, AH7: chart gaps
+    assert report.ok and report.error_cells == []  # #N/A in AH2, AH6, AH7: no chart point
 
     monthly = wb["Monthly"]
-    monthly["AH3"] = "#N/A"   # February has growth (0.675676): a gap would hide it
+    monthly["AH3"] = "#N/A"   # February has growth (0.675676): #N/A would hide its point
     monthly["AH6"] = 0        # May growth is n/a: a 0 would draw a fake 0% point
     monthly["AH4"] = -0.553763 + 0.004  # March, within 0.005
     monthly["J5"] = "#N/A"    # #N/A outside the chart column is still an error
