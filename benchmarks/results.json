@@ -6,12 +6,12 @@
   "machine": "Darwin arm64",
   "median_seconds": {
     "read": 0.024,
-    "validate_clean": 0.221,
-    "sql_kpis": 0.079,
-    "workbook": 1.346,
-    "total": 1.677
+    "validate_clean": 0.17,
+    "sql_kpis": 0.096,
+    "workbook": 1.424,
+    "total": 1.775
   },
-  "lines_per_second": 11313,
+  "lines_per_second": 10690,
   "result": {
     "rows_read": 18969,
     "accepted": 18323,
@@ -24,8 +24,14 @@
       "W201": 3714
     },
     "months": 25,
-    "net_revenue": 420300.15,
-    "orders": 782,
-    "aov": 557.92
+    "net_revenue": 420442.17,
+    "product_revenue": 417226.47,
+    "postage": 9153.25,
+    "discounts": -177.0,
+    "adjustments": -5760.55,
+    "fees_excluded": -164.52,
+    "test_excluded": 22.5,
+    "orders": 770,
+    "aov": 550.74
   }
 }

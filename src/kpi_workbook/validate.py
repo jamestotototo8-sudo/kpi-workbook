@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
+from .line_types import classify
 from .reader import RawSheet
 from .template import REQUIRED_SALES_COLUMNS
 
@@ -85,6 +86,11 @@ class SaleLine:
     @property
     def amount(self) -> float:
         return self.quantity * self.unit_price
+
+    @property
+    def line_type(self) -> str:
+        """product, postage, discount, adjustment, fee or test (see line_types.py)."""
+        return classify(self.product_id)
 
     @property
     def is_cancellation(self) -> bool:

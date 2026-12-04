@@ -30,7 +30,11 @@ SALES_COLUMNS: tuple[Column, ...] = (
     Column("customer_id", False, "text",
            "Customer number. May be blank; blank lines still count as revenue "
            "but cannot count towards repeat customers.", "13085"),
-    Column("product_id", True, "text", "Product or stock code.", "85123A"),
+    Column("product_id", True, "text",
+           "Product or stock code. Some codes mark lines that are not products: "
+           "POST, DOT, C2 (postage); D (discount); M, ADJUST, ADJUST2, S, B "
+           "(adjustments); BANK CHARGES, AMAZONFEE, CRUK (fees, not revenue); "
+           "TEST001, TEST002 (tests, not revenue).", "85123A"),
     Column("description", False, "text", "Product name, for reading only.",
            "WHITE HANGING HEART T-LIGHT HOLDER"),
     Column("quantity", True, "integer",

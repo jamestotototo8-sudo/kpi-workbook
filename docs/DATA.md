@@ -26,6 +26,12 @@ extracts from files already in `data/raw/`.
   2009-12-01 to 2011-12-09 (1,067,371 lines in two year sheets). It includes
   cancellations (invoice numbers starting with `C`), lines without a customer
   ID, zero-price lines and exact duplicate lines.
+- Non-product lines: besides goods, the file records postage (`POST`, `DOT`,
+  `C2`), discounts (`D`), manual lines and adjustments (`M`, `ADJUST`,
+  `ADJUST2`, `S`, `B`), fees (`BANK CHARGES`, `AMAZONFEE`, `CRUK`) and test
+  lines (`TEST001`, `TEST002`) as invoice lines with these stock codes. These
+  are all the special codes found in both year sheets; `kpi_workbook.line_types`
+  maps each to a line type (see docs/HOW_IT_WORKS.md, section 3).
 - What it lacks: unit cost and expenses. Gross margin and the cash view are
   therefore reported as "not available" for this data, never estimated.
 

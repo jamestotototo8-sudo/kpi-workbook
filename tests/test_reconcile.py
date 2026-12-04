@@ -20,13 +20,14 @@ from kpi_workbook.workbook import build_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "synthetic_kpi_lines.csv"
+TYPED = ROOT / "tests" / "fixtures" / "synthetic_line_types.csv"
 SAMPLE = ROOT / "data" / "sample" / "online_retail_ii_sample.csv"
 
 
 def kpis(path, mapping="template"):
     result = clean(read_sheet(path, mapping=mapping))
     con = kpi_sql.load(result.accepted)
-    return result, kpi_sql.monthly(con), kpi_sql.totals(con)
+    return result, kpi_sql.monthly(con), kpi_sql.totals(con), kpi_sql.line_type_totals(con)
 
 
 def soffice_or_skip():
@@ -40,53 +41,56 @@ def soffice_or_skip():
 
 # ---- comparison logic, no LibreOffice needed -------------------------------
 
-def value_book(path, months, totals):
+def value_book(path, months, totals, line_types):
     """A workbook laid out like `build` output but holding plain values."""
     wb = Workbook()
     dash = wb.active
     dash.title = "Dashboard"
     monthly = wb.create_sheet("Monthly")
-    monthly.append(["month", "gross_sales", "returns", "net_revenue", "orders", "aov",
-                    "mom_growth"])
+    monthly.append(["month", *reconcile.MONTHLY_COLUMNS.values()])
     for m in months:
-        monthly.append([m.month, m.gross_sales, m.returns, m.net_revenue, m.orders,
-                        "n/a" if m.aov is None else m.aov,
-                        "n/a" if m.mom_growth is None else m.mom_growth])
+        values = [getattr(m, name) for name in reconcile.MONTHLY_COLUMNS.values()]
+        monthly.append([m.month] + ["n/a" if v is None else v for v in values])
     for ref, (label, name) in reconcile.DASHBOARD_CELLS.items():
         dash[f"A{ref[1:]}"] = label
         value = months[-1].mom_growth if name == "mom_growth" else getattr(totals, name)
         dash[ref] = "n/a" if value is None else value
+    types_ws = wb.create_sheet("Line Types")
+    types_ws.append(["line_type", "in_revenue", "codes", "lines", "amount"])
+    for t in line_types:
+        types_ws.append([t.line_type, "", "", t.lines, t.amount])
     wb.save(path)
     return wb
 
 
 def test_hand_made_values_reconcile_and_tolerance_is_half_a_penny(tmp_path):
-    _, months, totals = kpis(FIXTURE)
-    # 6 months x 6 KPI columns + 6 Dashboard cells
-    wb = value_book(tmp_path / "v.xlsx", months, totals)
-    report = reconcile.compare(tmp_path / "v.xlsx", months, totals)
-    assert len(report.checks) == 42 and report.matched == 42 and report.ok
+    _, months, totals, types = kpis(FIXTURE)
+    # 6 months x 12 KPI columns + 12 Dashboard cells + 6 line types x 2
+    wb = value_book(tmp_path / "v.xlsx", months, totals, types)
+    report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
+    assert len(report.checks) == 96 and report.matched == 96 and report.ok
 
     monthly = wb["Monthly"]
     monthly["B2"] = 65.5 + 0.004      # January gross sales 65.50: within 0.005
-    monthly["D2"] = 55.5 - 0.006      # January net revenue 55.50: outside
-    monthly["F5"] = 0                 # April AOV is n/a (no orders), 0 must not pass
-    monthly["G6"] = 0.0               # May growth is n/a (April net -10.00)
-    monthly["E3"] = None              # a formula nobody calculated
-    wb["Dashboard"]["B9"] = "#DIV/0!"  # an error cell
+    monthly["H2"] = 55.5 - 0.006      # January net revenue 55.50: outside
+    monthly["J5"] = 0                 # April AOV is n/a (no orders), 0 must not pass
+    monthly["K6"] = 0.0               # May growth is n/a (April net -10.00)
+    monthly["I3"] = None              # a formula nobody calculated
+    wb["Dashboard"]["B13"] = "#DIV/0!"  # an error cell
+    wb["Line Types"]["D6"] = 1        # a fee line where SQL has none
     wb.save(tmp_path / "v.xlsx")
-    report = reconcile.compare(tmp_path / "v.xlsx", months, totals)
-    assert sorted(c.cell for c in report.mismatches) == ["B9", "D2", "E3", "F5", "G6"]
-    assert report.error_cells == [("Dashboard", "B9", "#DIV/0!")]
-    assert report.matched == 37 and not report.ok
+    report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
+    assert sorted(c.cell for c in report.mismatches) == ["B13", "D6", "H2", "I3", "J5", "K6"]
+    assert report.error_cells == [("Dashboard", "B13", "#DIV/0!")]
+    assert report.matched == 90 and not report.ok
 
 
 def test_wrong_month_rows_are_reported(tmp_path):
-    _, months, totals = kpis(FIXTURE)
-    wb = value_book(tmp_path / "v.xlsx", months, totals)
+    _, months, totals, types = kpis(FIXTURE)
+    wb = value_book(tmp_path / "v.xlsx", months, totals, types)
     wb["Monthly"].delete_rows(7)  # drop June
     wb.save(tmp_path / "v.xlsx")
-    report = reconcile.compare(tmp_path / "v.xlsx", months, totals)
+    report = reconcile.compare(tmp_path / "v.xlsx", months, totals, types)
     assert "Monthly!A7 is None, SQL month is 2024-06" in report.problems
     assert "Monthly has 5 month rows, SQL has 6" in report.problems
 
@@ -94,10 +98,10 @@ def test_wrong_month_rows_are_reported(tmp_path):
 def test_workbook_that_was_never_calculated_does_not_reconcile(tmp_path):
     # openpyxl saves formulas without results; only the first month's growth is
     # plain text 'n/a', so it is the one cell that matches.
-    result, months, totals = kpis(FIXTURE)
+    result, months, totals, types = kpis(FIXTURE)
     path = build_workbook(result, months, tmp_path / "f.xlsx")
-    report = reconcile.compare(path, months, totals)
-    assert len(report.checks) == 42 and report.matched == 1
+    report = reconcile.compare(path, months, totals, types)
+    assert len(report.checks) == 96 and report.matched == 1
     assert report.mismatches[0].actual is None
 
 
@@ -105,7 +109,7 @@ def test_workbook_that_was_never_calculated_does_not_reconcile(tmp_path):
 
 def test_synthetic_fixture_recalculates_to_the_hand_checked_values(tmp_path):
     soffice = soffice_or_skip()
-    result, months, totals = kpis(FIXTURE)
+    result, months, totals, types = kpis(FIXTURE)
     path = build_workbook(result, months, tmp_path / "book" / "f.xlsx")
     out = reconcile.recalculate(path, tmp_path / "calc", soffice)
     wb = load_workbook(out, data_only=True)
@@ -113,28 +117,56 @@ def test_synthetic_fixture_recalculates_to_the_hand_checked_values(tmp_path):
     # the worked example in docs/HOW_IT_WORKS.md, calculated by the formulas
     assert monthly["B2"].value == pytest.approx(65.50)
     assert monthly["C2"].value == pytest.approx(-10.00)
-    assert monthly["E2"].value == 3
-    assert monthly["F2"].value == pytest.approx(65.50 / 3)
-    assert monthly["G3"].value == pytest.approx(93.00 / 55.50 - 1)
-    assert monthly["F5"].value == "n/a"   # April: no orders
-    assert monthly["G6"].value == "n/a"   # May: April net revenue was -10.00
-    assert monthly["G7"].value == "n/a"   # June: May net revenue was 0.00
+    assert monthly["H2"].value == pytest.approx(55.50)
+    assert monthly["I2"].value == 3
+    assert monthly["J2"].value == pytest.approx(65.50 / 3)
+    assert monthly["K3"].value == pytest.approx(93.00 / 55.50 - 1)
+    assert monthly["J5"].value == "n/a"   # April: no orders
+    assert monthly["K6"].value == "n/a"   # May: April net revenue was -10.00
+    assert monthly["K7"].value == "n/a"   # June: May net revenue was 0.00
     assert dash["B5"].value == pytest.approx(190.00)
-    assert dash["B8"].value == 10
-    assert dash["B9"].value == pytest.approx(23.50)
+    assert dash["B12"].value == 10
+    assert dash["B13"].value == pytest.approx(23.50)
 
-    report = reconcile.compare(out, months, totals)
-    assert (len(report.checks), report.matched, report.error_cells) == (42, 42, [])
+    report = reconcile.compare(out, months, totals, types)
+    assert (len(report.checks), report.matched, report.error_cells) == (96, 96, [])
     assert report.ok
+
+
+def test_line_type_fixture_recalculates_each_type_into_its_column(tmp_path):
+    # hand-checked values: see the comment above the line-type tests in test_kpi_sql.py
+    soffice = soffice_or_skip()
+    result, months, totals, types = kpis(TYPED)
+    path = build_workbook(result, months, tmp_path / "book" / "t.xlsx")
+    out = reconcile.recalculate(path, tmp_path / "calc", soffice)
+    wb = load_workbook(out, data_only=True)
+    monthly, dash, types_ws = wb["Monthly"], wb["Dashboard"], wb["Line Types"]
+    # month, gross, returns, product rev, postage, discounts, adjustments, net, orders,
+    # AOV, growth, fees, test
+    jan = [c.value for c in monthly[2]]
+    feb = [c.value for c in monthly[3]]
+    assert jan[0] == "2024-01" and jan[10] == "n/a"
+    assert jan[1:10] + jan[11:] == pytest.approx([35, -10, 25, 4.50, -2, 0, 27.50, 2, 17.50,
+                                                  15, 22.50])
+    assert feb[1:] == pytest.approx([20, 0, 20, 55, 0, 16, 91, 2, 10, 91 / 27.50 - 1, -52, 0])
+    assert [dash[f"B{r}"].value for r in range(5, 17)] == pytest.approx(
+        [118.50, 45, 55, -10, 59.50, -2, 16, 4, 13.75, 91 / 27.50 - 1, -37, 22.50])
+    assert [(r[0], r[3], r[4]) for r in types_ws.iter_rows(min_row=2, max_row=7,
+                                                          values_only=True)] == [
+        ("product", 5, 45), ("postage", 5, 59.5), ("discount", 1, -2),
+        ("adjustment", 3, 16), ("fee", 3, -37), ("test", 1, 22.5)]
+
+    report = reconcile.compare(out, months, totals, types)
+    assert (len(report.checks), report.matched, report.error_cells) == (48, 48, [])
 
 
 def test_uci_extract_reconciles_with_no_error_cells(tmp_path):
     soffice = soffice_or_skip()
-    result, months, totals = kpis(SAMPLE, "uci")
+    result, months, totals, types = kpis(SAMPLE, "uci")
     path = build_workbook(result, months, tmp_path / "uci.xlsx")
-    report = reconcile.reconcile(path, months, totals, soffice)
-    # 25 months x 6 KPI columns + 6 Dashboard cells
-    assert len(report.checks) == 156
+    report = reconcile.reconcile(path, months, totals, types, soffice)
+    # 25 months x 12 KPI columns + 12 Dashboard cells + 6 line types x 2
+    assert len(report.checks) == 324
     assert report.mismatches == [] and report.error_cells == [] and report.problems == []
 
 
@@ -155,7 +187,7 @@ def test_reconcile_command(tmp_path, capsys):
     soffice_or_skip()
     assert main(["reconcile", str(FIXTURE)]) == 0
     out = capsys.readouterr().out
-    assert "KPI cells compared: 42  matched: 42  mismatched: 0  (tolerance 0.005)" in out
+    assert "KPI cells compared: 96  matched: 96  mismatched: 0  (tolerance 0.005)" in out
     assert "error cells (#REF!, #DIV/0!, #VALUE!, ...): 0" in out
 
     # a workbook built from another file must not pass
