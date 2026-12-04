@@ -884,6 +884,12 @@ the closing balance `not available: no expense data or opening balance`.
 `tests/test_summary_definitions.py` checks the formulas and, after
 LibreOffice recalculates the file, these values.
 
+`reconcile` also reads which cell each Summary value copies (from the built
+file) and checks, after recalculation, that the Summary shows the same value
+within 0.005. These copies are not counted again as KPI cells; `reconcile`
+prints them on their own line, for example "Summary cells equal to the cell
+they copy: 23 of 23".
+
 On the committed UCI extract the page shows net revenue 420,442.17, 770
 orders, AOV 550.74, latest full month 2011-11 with -33.8% month over month
 and -6.7% year over year, repeat-customer rate 15.2% with 10.0% of net

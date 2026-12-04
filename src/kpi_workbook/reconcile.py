@@ -24,7 +24,10 @@ been calculated when the file is saved. This module:
 4. scans every cell of every sheet for spreadsheet errors such as #REF!,
    #DIV/0! or #VALUE!. The one error allowed is #N/A in the chart column
    (Monthly AH), and only in a month whose growth SQL has no value; where SQL
-   has growth, that column must equal it.
+   has growth, that column must equal it;
+5. checks that each value on the Summary sheet that copies a cell
+   (=Dashboard!B<row> or =Flags!B<row>, read from the built file) equals that
+   cell after recalculation. Those cells are not counted again as KPI cells.
 
 LibreOffice is found through the KPI_WORKBOOK_SOFFICE environment variable,
 then `soffice` or `libreoffice` on the PATH, then the usual macOS location.
@@ -33,6 +36,7 @@ then `soffice` or `libreoffice` on the PATH, then the usual macOS location.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -146,6 +150,8 @@ class Report:
     checks: list[Check] = field(default_factory=list)
     error_cells: list[tuple[str, str, str]] = field(default_factory=list)  # sheet, cell, error
     problems: list[str] = field(default_factory=list)  # layout problems (wrong month, label)
+    summary_checked: int = 0  # Summary cells compared with the cell they copy
+    summary_mismatches: list[str] = field(default_factory=list)
     recalc_seconds: float = 0.0
 
     @property
@@ -158,7 +164,8 @@ class Report:
 
     @property
     def ok(self) -> bool:
-        return not self.mismatches and not self.error_cells and not self.problems
+        return (not self.mismatches and not self.error_cells and not self.problems
+                and not self.summary_mismatches)
 
 
 def dashboard_expected(name: str, months: list[MonthKpi], totals: Totals):
@@ -216,8 +223,10 @@ def recalculate(path: str | Path, out_dir: str | Path, soffice: str | None = Non
 
 
 def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
-            line_types: list[LineTypeTotal]) -> Report:
-    """Compare the calculated values in a recalculated workbook with the SQL results."""
+            line_types: list[LineTypeTotal], built: str | Path | None = None) -> Report:
+    """Compare the calculated values in a recalculated workbook with the SQL results.
+    With `built`, the file as written by `build` (holding the formulas), also
+    check the Summary sheet's copies."""
     wb = load_workbook(recalculated, data_only=True)
     report = Report()
     for ws in wb.worksheets:
@@ -266,7 +275,36 @@ def compare(recalculated: str | Path, months: list[MonthKpi], totals: Totals,
         for col, name in LINE_TYPE_COLUMNS.items():
             report.checks.append(Check("Line Types", f"{col}{r}", f"{t.line_type} {name}",
                                        getattr(t, name), types_ws[f"{col}{r}"].value))
+    if built is not None:
+        check_summary(load_workbook(built), wb, report)
     return report
+
+
+SUMMARY_COPY = re.compile(r"^=(Dashboard|Flags)!B(\d+)$")
+
+
+def check_summary(built, recalculated, report: Report) -> None:
+    """Each Summary B cell that is =Dashboard!B<n> or =Flags!B<n> in the built
+    file must, after recalculation, equal the cell it copies."""
+    if "Summary" not in built.sheetnames:
+        report.problems.append("the workbook has no Summary sheet")
+        return
+    for cell in built["Summary"]["B"]:
+        match = SUMMARY_COPY.match(str(cell.value or ""))
+        if not match:
+            continue
+        sheet, row = match.group(1), int(match.group(2))
+        copied = recalculated[sheet][f"B{row}"].value
+        shown = recalculated["Summary"][cell.coordinate].value
+        report.summary_checked += 1
+        if not _same(copied, shown):
+            report.summary_mismatches.append(f"Summary!{cell.coordinate} shows {shown!r}, but "
+                                   f"{sheet}!B{row} it copies is {copied!r}")
+
+
+def _same(a: object, b: object) -> bool:
+    numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a, b))
+    return abs(a - b) <= TOLERANCE if numbers else a == b
 
 
 def _chart_no_point(sheet: str, cell) -> bool:
@@ -294,6 +332,6 @@ def reconcile(workbook_path: str | Path, months: list[MonthKpi], totals: Totals,
         t0 = time.perf_counter()
         out = recalculate(workbook_path, tmp, soffice)
         seconds = time.perf_counter() - t0
-        report = compare(out, months, totals, line_types)
+        report = compare(out, months, totals, line_types, workbook_path)
     report.recalc_seconds = seconds
     return report

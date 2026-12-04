@@ -8,7 +8,11 @@ year over year 50 / 40 - 1 = +25.0%. The Flags sheet lists 5 flags and its
 count table is in rows 8-11: month over month 4 unusual of 12 tested (4 + 8
 normal), year over year 1 of 1, median/MAD 0 of 0. Four months (2023-03,
 2023-12, 2024-01, 2024-02) are flagged by at least one rule.
+
+The LibreOffice test is skipped when LibreOffice is not installed, unless
+REQUIRE_LIBREOFFICE=1 (set in CI).
 """
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -16,7 +20,7 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 
-from kpi_workbook import kpi_sql
+from kpi_workbook import kpi_sql, reconcile
 from kpi_workbook.clean import clean
 from kpi_workbook.definitions import BY_TERM, DEFINITIONS
 from kpi_workbook.expenses import clean_expenses, read_expenses
@@ -127,6 +131,65 @@ def test_summary_shows_expense_rows_rejected_when_there_are_expenses(tmp_path):
     defs = definition_rows(wb["Definitions"])
     assert defs["Expense rows rejected"][2] == (
         f"Dashboard B{n}; only when an Expenses sheet is given")
+
+
+def test_summary_values_after_recalculation(tmp_path):
+    try:
+        soffice = reconcile.find_soffice()
+    except reconcile.LibreOfficeNotFound:
+        if os.environ.get("REQUIRE_LIBREOFFICE") == "1":
+            raise
+        pytest.skip("LibreOffice not installed")
+    path, months, totals, types = build(tmp_path)
+    report = reconcile.reconcile(path, months, totals, types, soffice)
+    assert report.ok
+    # 15 KPIs + rows read, accepted, rejected, unmatched, value + 3 rule counts
+    assert report.summary_checked == 23 and report.summary_mismatches == []
+    out = reconcile.recalculate(path, tmp_path / "lo", soffice)
+    ws = load_workbook(out, data_only=True)["Summary"]
+    rows = summary_rows(ws)
+
+    def value(label, col=2):
+        return ws.cell(rows[label], col).value
+
+    assert value("Net revenue") == pytest.approx(715.00)
+    assert value("Latest full month") == "2024-02"
+    assert value("Month-over-month growth, latest full month") == pytest.approx(50 / 30 - 1)
+    assert value("Year-over-year growth, latest full month") == pytest.approx(0.25)
+    assert value("Gross margin") == "not available: no cost data"
+    assert value("Closing balance, end of period") == (
+        "not available: no expense data or opening balance")
+    assert (value("Rows read"), value("Rows accepted"), value("Rows rejected")) == (15, 15, 0)
+    assert [value(f"Months unusual, {n} rule") for n in (
+        "month over month", "year over year", "median/MAD")] == [4, 1, 0]
+    assert value("Months unusual, month over month rule", 3) == (
+        "of 12 months the rule could test")
+    assert value("Months unusual, median/MAD rule", 3) == "of 0 months the rule could test"
+    assert value("Months flagged by at least one rule") == 4
+    assert value("Months flagged by at least one rule", 3).startswith("of 15 months")
+
+
+def test_reconcile_reports_a_summary_cell_that_differs(tmp_path):
+    path = build(tmp_path)[0]
+    built = load_workbook(path)
+    # stands in for the recalculated file: each copied cell and its copy hold 1.0
+    recalculated = load_workbook(path)
+    for cell in built["Summary"]["B"]:
+        match = reconcile.SUMMARY_COPY.match(str(cell.value))
+        if match:
+            recalculated[match.group(1)][f"B{match.group(2)}"] = 1.0
+            recalculated["Summary"][cell.coordinate] = 1.0
+    recalculated["Dashboard"]["B5"] = 715.0
+    recalculated["Summary"]["B8"] = 715.004  # within half a penny
+    report = reconcile.Report()
+    reconcile.check_summary(built, recalculated, report)
+    assert report.summary_mismatches == []
+    recalculated["Summary"]["B8"] = 700.0
+    report = reconcile.Report()
+    reconcile.check_summary(built, recalculated, report)
+    assert report.summary_mismatches == [
+        "Summary!B8 shows 700.0, but Dashboard!B5 it copies is 715.0"]
+    assert not report.ok
 
 
 # ---- Definitions ------------------------------------------------------------
