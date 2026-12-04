@@ -35,7 +35,7 @@ own tests; numbers go into the README only after the code has produced them.
 9. **Flags sheet with the rule written beside each flagged month** (done: Flags sheet, Monthly column AG and its conditional format)
    What: a Flags sheet and conditional formatting on Monthly that highlight flagged months, each with the rule text and the numbers that triggered it. Why: a flag without its rule cannot be checked by the reader. Done when: workbook tests assert the flagged rows, rule text and formatting ranges on a fixture.
 
-10. **Evaluate the flag rules on the Census Monthly Retail Trade series**
+10. **Evaluate the flag rules on the Census Monthly Retail Trade series** (done: `rule_eval.py`, `kpi-workbook evaluate-rules`, docs/RULE_EVALUATION.md)
    What: rule_eval.py and `kpi-workbook evaluate-rules` run each rule on the 14 committed Census series (1992-2026) and report flags per 100 months, share of flags on recurring seasonal months, and whether March-April 2020 are caught. Write docs/RULE_EVALUATION.md with whatever the result is. Why: the default rule should rest on evidence. Done when: tests on a small hand-made series pass and the measured table is in the README.
 
 11. **Native Excel charts on the Dashboard**

@@ -69,6 +69,12 @@ All notable changes to this project are listed here.
   rules that flag each month, and a conditional format shades the month, its
   net revenue and that count when it is above 0. UCI extract: 28 flag rows
   over 19 of 25 months.
+- `kpi-workbook evaluate-rules` (`rule_eval.py`): runs the three flag rules
+  on the 14 Census Monthly Retail Trade series (1992-01 to 2026-09) and
+  reports flags per 100 months, the share on recurring seasonal months and
+  whether March and April 2020 are caught. Month over month 6.7 per 100,
+  67.4% seasonal, 2 and 5 of 14; year over year 2.0, 0%, 4 and 9; median/MAD
+  4.1, 0%, 8 and 12. Written up in docs/RULE_EVALUATION.md.
 
 ### Changed
 - Net revenue no longer includes fees or test lines, and gross sales, returns,

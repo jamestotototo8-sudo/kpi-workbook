@@ -15,8 +15,9 @@ is shown when expenses and an opening balance are supplied, and the workbook
 formulas are checked against SQL after recalculation in LibreOffice. Three
 unusual-month flag rules (month over month, year over year, and a median/MAD
 test on the year-over-year change) are written to a Flags sheet with the rule
-and the numbers beside each flagged month, and highlighted on Monthly. Charts
-are planned in `docs/ROADMAP.md`.
+and the numbers beside each flagged month, and highlighted on Monthly;
+`kpi-workbook evaluate-rules` measures the three rules on 35 years of US
+Census retail sales. Charts are planned in `docs/ROADMAP.md`.
 
 ## Problem
 
@@ -102,7 +103,12 @@ revenue number nobody can trace back to the lines it came from.
    score for rule 3), the limit and the rule in full, so the reader can redo
    the check. Monthly column AG counts the rules that flag the month, and the
    month, its net revenue and that count turn amber when it is above 0.
-13. **Undefined is not zero.** AOV with no orders, growth after a month with
+13. **Testing the rules on real seasonal data.** `kpi-workbook
+   evaluate-rules` (`rule_eval.py`) runs the three rules on the 14 committed
+   Census Monthly Retail Trade series and reports, per rule, flags per 100
+   months, the share of flags on calendar months it flags in most years (the
+   season, not news), and whether March and April 2020 are caught.
+14. **Undefined is not zero.** AOV with no orders, growth after a month with
    zero or negative revenue, margin % in a month without costed revenue, and
    the repeat rate in the first month or a month without customers, are shown
    as `n/a`, never as 0.
@@ -134,7 +140,9 @@ flowchart LR
     Q --> RC
     Q --> FL[flags.py<br/>MoM, YoY, median/MAD<br/>unusual-month rules]
     FL --> W
-    CLI[cli.py<br/>template / validate /<br/>build / reconcile] -.-> R
+    CEN[(census_mrts_nsa.csv)] --> RE[rule_eval.py<br/>the three rules on<br/>14 Census series]
+    FL --> RE
+    CLI[cli.py<br/>template / validate /<br/>build / reconcile /<br/>evaluate-rules] -.-> R
 ```
 
 | module | one job |
@@ -149,6 +157,7 @@ flowchart LR
 | `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, cash in, cash out and running balance, totals and line-type totals as SQL views |
 | `workbook.py` | write the .xlsx with formulas; write input text safely as text |
 | `flags.py` | the three unusual-month rules on the monthly net revenue series, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |
+| `rule_eval.py` | run the three flag rules on the Census series; flags per 100 months, seasonal share, 2020 shock caught |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; find error cells |
 | `cli.py` | the `kpi-workbook` command |
 | `fetch.py` | download the public data and rebuild the committed extracts |
@@ -313,10 +322,42 @@ noise a fixed 25% limit flags most months. These counts show the rules
 running on real rows; they do not show which rule is better. In the workbook
 built from the extract (`kpi-workbook build ... --mapping uci`) the Flags
 sheet has 28 rows (17 + 9 + 2) covering 19 of the 25 months, so on this
-sample nearly every month is highlighted on Monthly. That test, on
-the long Census retail series, is the next item in `docs/ROADMAP.md`. Each
+sample nearly every month is highlighted on Monthly. Which rule is better is
+measured on the long Census retail series below. Each
 rule is worked through by hand, including a MAD of zero and an 18-month
 file, in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+
+### Which flag rule: 35 years of US Census retail sales
+
+The 14 committed Census Monthly Retail Trade series (total retail and food
+services and 13 kinds of business, not seasonally adjusted, 1992-01 to
+2026-09, 417 months each), each rule with its default limit, nothing tuned:
+
+    kpi-workbook evaluate-rules
+
+| rule | months tested | flags | flags per 100 months | on recurring seasonal months | 2020-03 caught | 2020-04 caught |
+|---|---|---|---|---|---|---|
+| month over month, 25% | 5,824 | 390 | 6.7 | 263 (67.4%) | 2 of 14 | 5 of 14 |
+| year over year, 25% | 5,670 | 116 | 2.0 | 0 (0.0%) | 4 of 14 | 9 of 14 |
+| median/MAD on YoY change, 3.5 | 5,586 | 230 | 4.1 | 0 (0.0%) | 8 of 14 | 12 of 14 |
+
+A calendar month is recurring when the rule flags it in more than half of
+the years it tested it (at least 3). Month over month is mostly the
+calendar: two flags in three are Januaries and Decembers (and Marches for
+garden stores) flagged nearly every year, and it misses the 2020 shock in
+most series (total retail fell 14.01% from March to April 2020, under 25%).
+Year over year flags least but misses the shock in big, steady series (total
+retail 19.01% below April 2019, not flagged) and fires often on volatile ones
+(gasoline stations: 11.4 per 100 months). Median/MAD caught April 2020 in
+every series except the two whose April sales were within 5% of a year
+earlier (building and garden +4.82%, general merchandise -2.95%); 189 of its
+230 flags fall in 2008-2009 and 2020-2021. On this evidence median/MAD is
+the better default on long files, with year over year beside it; the
+workbook still shows all three. National totals are much smoother than one
+shop, and 2020 is the only named shock tested. Per-series tables, flags by
+year and the limits of the test are in
+[docs/RULE_EVALUATION.md](docs/RULE_EVALUATION.md). The run takes about a
+quarter of a second.
 
 ### Formulas versus SQL
 
@@ -403,6 +444,7 @@ Requires Python 3.10 or newer.
                                                        # are skipped without LibreOffice)
     python benchmarks/bench.py                         # timing on the real extract
     python -m kpi_workbook.flags my_sales.csv          # unusual-month flags, three rules
+    kpi-workbook evaluate-rules                        # the three rules on the Census series
     python -m kpi_workbook.fetch                       # re-download the public data
 
 Open the workbook in Excel, LibreOffice or Google Sheets (File > Import). The
@@ -418,7 +460,8 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   not move them, and `reconcile` does not check them (it checks the net
   revenue they start from). Their limits (25%, 25%, a score of 3.5, 6
   earlier changes, MAD at least 0.01) are stated defaults, not tuned on any
-  data. A flag means "look at this month", not "this month is wrong"; moving
+  data (their test on the Census series is in `docs/RULE_EVALUATION.md`).
+  A flag means "look at this month", not "this month is wrong"; moving
   holidays such as Easter can make a normal month look unusual year over year.
 - The cash view is a simple cash picture, not accounting. Every sale counts
   as cash in the month of the order: invoices paid later, card settlement
