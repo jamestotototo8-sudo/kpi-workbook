@@ -3,9 +3,10 @@
 This page explains, without code, what the tool does to a sales sheet and how
 each number in the workbook is calculated. The examples use two small
 made-up files, invented for testing, so each figure can be checked with a
-calculator: `tests/fixtures/synthetic_kpi_lines.csv` (18 product lines) and
-`tests/fixtures/synthetic_line_types.csv` (18 lines of every line type). The
-tests assert exactly these figures.
+calculator: `tests/fixtures/synthetic_kpi_lines.csv` (18 product lines),
+`tests/fixtures/synthetic_line_types.csv` (18 lines of every line type) and
+`tests/fixtures/synthetic_cancellations.csv` (11 lines with matched and
+unmatched cancellations). The tests assert exactly these figures.
 
 ## 1. The input: one row per invoice line
 
@@ -109,7 +110,75 @@ commission -12.00 (fees -52.00), postage `post` 5.00 and carriage `C2` 50.00
 On the UCI extract 18,192 accepted lines are products, 88 postage, 6
 discounts, 32 adjustments, 4 fees and 1 a test line.
 
-## 4. The KPIs, with a worked example
+## 4. Cancellations without a matching sale
+
+A cancellation (an order id starting with `C`) or a return takes money off
+revenue. Usually the sale it undoes is in the same file, and the two cancel
+out. But a file for one period, say this year, can hold a cancellation of a
+sale made last year. That sale is not in the file, so the cancellation lowers
+this year's revenue with nothing to offset it. The owner should know how much
+of the returns figure is like that.
+
+**Which lines are checked.** Product lines with a negative quantity: the same
+lines that make up "returns and cancellations". Postage refunds, discounts,
+adjustments and fees are not checked, because no product sale is behind them.
+
+**The rule.** A cancellation is matched by earlier sales (product lines with a
+positive quantity) of the same product_id to the same customer_id, dated on or
+before the cancellation. The price may differ. Each unit sold can be cancelled
+only once: the tool goes through the lines in date order and keeps, for each
+customer and product, how many sold units are still available. A cancellation
+uses up those units.
+
+| status | meaning |
+|---|---|
+| matched | earlier sales cover all its units |
+| partly matched | earlier sales cover some of its units |
+| unmatched | no earlier units left to cover it |
+| no customer | customer_id is blank, so it cannot be checked |
+
+**Value without a matching sale** = units not covered x the cancellation's
+unit price, added up over unmatched and partly matched lines. It is negative,
+like the cancellations. Lines with no customer ID are added up separately.
+
+Worked example, `synthetic_cancellations.csv`:
+
+| order | date | customer | product | quantity x price | units still available before | status | value without a sale |
+|---|---|---|---|---|---|---|---|
+| O1 | 01-05 10:00 | A | P1 | 3 x 10.00 (sale) | | | |
+| C4 | 01-05 15:00 | B | P2 | -1 x 5.00 | 0 (B buys P2 only on 01-06) | unmatched | -5.00 |
+| O2 | 01-06 | B | P2 | 2 x 5.00 (sale) | | | |
+| C1 | 01-10 | A | P1 | -2 x 10.00 | 3 from O1, 1 left after | matched | 0 |
+| C1 | 01-10 | A | POST | -1 x 18.00 | postage, not checked | | |
+| C2 | 01-12 | A | p1 | -2 x 10.00 | 1 (case ignored: p1 = P1) | partly matched | -10.00 |
+| C3 | 01-15 | B | P1 | -1 x 10.00 | 0 (only A bought P1) | unmatched | -10.00 |
+| C5 | 02-02 | blank | P1 | -1 x 10.00 | cannot be checked | no customer | (-10.00 apart) |
+| O3 | 02-05 16:00 | C | P3 | 4 x 2.50 (sale) | | | |
+| C6 | 02-05 16:00 | C | P3 | -4 x 2.50 | 4 from O3 (same minute counts) | matched | 0 |
+| C7 | 02-10 | B | P2 | -2 x 4.50 | 2 from O2 (price differs) | matched | 0 |
+
+7 lines checked: 3 matched, 1 partly matched, 2 unmatched, 1 without a
+customer. Value without a matching sale = -5.00 - 10.00 - 10.00 = -25.00.
+Note C2: A bought 3 units of P1, C1 already cancelled 2, so only 1 of C2's 2
+units is covered. Without the "each unit only once" rule C2 would wrongly look
+fully matched.
+
+The workbook lists every line that is not fully matched on the **Unmatched
+Cancellations** sheet (with its status, matched and unmatched units, and
+`unmatched_value = -unmatched_units x unit_price` as a formula), and the
+Dashboard's data-quality block shows the counts and the value. Net revenue is
+not changed: the cancellation is real money given back. The check tells the
+reader how much of it belongs to sales outside the file.
+
+On the committed UCI extract 339 product cancellation lines are checked: 21
+matched, 1 partly matched, 317 unmatched, -6,642.62 without a matching sale.
+That is high because the extract keeps 1 invoice in 50, so the sale a
+cancellation undoes is usually not in it. On the full file each year sheet is
+a real period: 1,424 unmatched and 82 partly matched of 9,560 lines in
+2009-2010 (-26,446.32), and 1,052 unmatched and 56 partly matched of 8,668 in
+2010-2011 (-23,847.32).
+
+## 5. The KPIs, with a worked example
 
 The example in this section, `synthetic_kpi_lines.csv`, holds only product
 lines, so product revenue and net revenue are the same there.
@@ -152,7 +221,7 @@ row with zeros, so June is compared with May and not with April.
 Totals for the whole example: gross sales 235.00, returns -45.00, net revenue
 190.00, 10 orders, AOV 235.00 / 10 = 23.50.
 
-## 5. Computed twice: SQL and spreadsheet formulas
+## 6. Computed twice: SQL and spreadsheet formulas
 
 The tool calculates each KPI in SQL (an in-memory SQLite database) and also
 writes the workbook so that Excel or Google Sheets calculates it again with
@@ -206,14 +275,14 @@ in SQL and in the workbook. On the UCI extract all 324 cells match
 (25 months x 12 + 12 + 12). If any cell differs, the command lists it and ends
 with exit code 4, so CI fails.
 
-## 6. Safety of text cells
+## 7. Safety of text cells
 
 A cell that starts with `=`, `+`, `-` or `@` would normally be read by Excel as
 a formula. A sales file could contain such text in a product description. The
 tool always writes text from the input as plain text, so it is shown exactly
 as typed and never runs.
 
-## 7. What the tool does not do yet
+## 8. What the tool does not do yet
 
 Gross margin, repeat-customer rate, the cash view, charts, unusual-month flags
 and the test of the flag rules on Census data are planned in

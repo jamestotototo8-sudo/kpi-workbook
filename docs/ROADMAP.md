@@ -14,7 +14,7 @@ own tests; numbers go into the README only after the code has produced them.
 2. **Classify non-product lines in the UCI data (postage, fees, discounts, manual adjustments)** (done: `line_types.py`, Line Types sheet)
    What: a line-type rule (product, postage, fee, discount, adjustment, test) based on product_id with a documented mapping for UCI codes POST, DOT, M, BANK CHARGES, D, AMAZONFEE, CRUK, ADJUST, TEST001, S. Product revenue and postage are reported separately; fees and tests are excluded from revenue with a stated reason. Why: today postage counts as product revenue and bank charges reduce it. Done when: hand-checked fixture lines of each type land in the right column in SQL and in the workbook, and the Results table is re-measured.
 
-3. **Report cancellations without a matching sale**
+3. **Report cancellations without a matching sale** (done: `cancellations.py`, Unmatched Cancellations sheet)
    What: for each cancellation line, look for an earlier sale of the same product to the same customer; count unmatched cancellations and their value, and list them on a sheet. Why: in a period extract, a cancellation of a sale from before the period lowers revenue with no sale to offset. Done when: a fixture with a matched and an unmatched cancellation gives the hand-checked counts and values, and the UCI extract count is reported.
 
 4. **Gross margin and margin percentage when unit cost is supplied**

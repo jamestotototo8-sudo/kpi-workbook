@@ -8,6 +8,10 @@ Sheets:
 - Clean Data    the accepted lines with their line type; amount is a formula
                 (quantity x unit price)
 - Rejected Rows each quarantined row with its sheet, row, column, code, reason and fix
+- Unmatched Cancellations
+                each cancellation line with no (or not enough) earlier sale of the
+                same product to the same customer, or with no customer ID
+                (cancellations.py); its unmatched value is a formula
 
 Text from the input file is always stored as text, so a value such as
 '=HYPERLINK(...)' or '+1-2' is shown as written and never runs as a formula.
@@ -22,6 +26,8 @@ from openpyxl.cell.cell import Cell
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .cancellations import (MATCHED, NO_CUSTOMER, PARTLY, UNMATCHED, CancellationReport,
+                            match_cancellations)
 from .clean import CleanResult, record_as_text
 from .kpi_sql import MonthKpi
 from .line_types import LINE_TYPES, PRODUCT
@@ -43,6 +49,9 @@ MONTHLY_HEADERS = ["month", "gross_sales", "returns", "product_revenue", "postag
 LINE_TYPE_HEADERS = ["line_type", "in_revenue", "product_id codes", "lines", "amount",
                      "why"]
 REJECTED_HEADERS = ["sheet", "row", "column", "code", "reason", "fix", "value"]
+CANCELLATION_HEADERS = ["source_row", "order_id", "order_date", "customer_id", "product_id",
+                        "description", "quantity", "unit_price", "amount", "status",
+                        "matched_units", "unmatched_units", "unmatched_value"]
 
 
 def put_text(cell: Cell, value: str) -> None:
@@ -173,7 +182,30 @@ def _write_rejected(ws, result: CleanResult) -> None:
         ws.column_dimensions[col].width = width
 
 
-def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: str) -> None:
+def _write_cancellations(ws, report: CancellationReport) -> None:
+    _header(ws, CANCELLATION_HEADERS)
+    for r, check in enumerate(report.listed(), start=2):
+        line = check.line
+        ws.cell(r, 1, line.row)
+        put_text(ws.cell(r, 2), line.order_id)
+        ws.cell(r, 3, line.order_date).number_format = "yyyy-mm-dd hh:mm"
+        if line.customer_id is not None:
+            put_text(ws.cell(r, 4), line.customer_id)
+        put_text(ws.cell(r, 5), line.product_id)
+        put_text(ws.cell(r, 6), line.description)
+        ws.cell(r, 7, line.quantity)
+        ws.cell(r, 8, line.unit_price).number_format = MONEY
+        ws.cell(r, 9, f"=G{r}*H{r}").number_format = MONEY
+        put_text(ws.cell(r, 10), check.status)
+        ws.cell(r, 11, check.matched_units)
+        ws.cell(r, 12, check.unmatched_units)
+        ws.cell(r, 13, f"=-L{r}*H{r}").number_format = MONEY
+    for i, width in enumerate((10, 10, 17, 11, 13, 36, 9, 10, 11, 15, 13, 15, 15), 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+
+
+def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: str,
+                     cancellations: CancellationReport) -> None:
     ws["A1"] = "KPI workbook"
     ws["A1"].font = Font(bold=True, size=14)
     put_text(ws["A2"], f"Source: {source_name}")
@@ -219,9 +251,22 @@ def _write_dashboard(ws, result: CleanResult, last_month_row: int, source_name: 
                ("Rows rejected", len(result.rejected))]
     quality += [(f"  rejected {code}", n) for code, n in result.rejected_by_code().items()]
     quality += [(f"  warning {code}", n) for code, n in result.warnings_by_code().items()]
+    quality += [("Cancellation lines checked", cancellations.lines_checked)]
+    quality += [(f"  {status}", cancellations.count(status))
+                for status in (MATCHED, PARTLY, UNMATCHED, NO_CUSTOMER)]
+    quality += [("Value without a matching sale", round(cancellations.unmatched_value, 2))]
     for i, (label, n) in enumerate(quality, start=QUALITY_ROW + 1):
         ws.cell(i, 1, label)
         ws.cell(i, 2, n)
+        if label.startswith("Cancellation"):
+            ws.cell(i, 3, "Product lines with negative quantity, checked against earlier "
+                          "sales of the same product to the same customer. "
+                          "See Unmatched Cancellations.")
+        if label.startswith("Value"):
+            ws.cell(i, 2).number_format = MONEY
+            ws.cell(i, 3, "Units with no earlier sale in this file x unit price. "
+                          "They lower revenue with no sale to offset, often a sale "
+                          "from before the period.")
     ws.column_dimensions["A"].width = 32
     ws.column_dimensions["B"].width = 16
     ws.column_dimensions["C"].width = 80
@@ -240,11 +285,14 @@ def build_workbook(result: CleanResult, months: list[MonthKpi], path: str | Path
     line_types_ws = wb.create_sheet("Line Types")
     clean_ws = wb.create_sheet("Clean Data")
     rejected_ws = wb.create_sheet("Rejected Rows")
+    cancellations_ws = wb.create_sheet("Unmatched Cancellations")
+    cancellations = match_cancellations(result.accepted)
     last_clean = _write_clean_data(clean_ws, result)
     last_month = _write_monthly(monthly_ws, months, last_clean)
     _write_line_types(line_types_ws, last_clean)
     _write_rejected(rejected_ws, result)
-    _write_dashboard(dashboard, result, last_month, source_name)
+    _write_cancellations(cancellations_ws, cancellations)
+    _write_dashboard(dashboard, result, last_month, source_name, cancellations)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)

@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from . import __version__, kpi_sql
+from .cancellations import match_cancellations
 from .clean import CleanResult, clean
 from .reconcile import TOLERANCE, LibreOfficeNotFound, reconcile
 from .reader import read_sheet
@@ -53,6 +54,7 @@ def cmd_validate(args) -> int:
     _print_quality(result, args.max_messages)
     if not result.usable:
         return EXIT_FILE_UNUSABLE
+    print(match_cancellations(result.accepted).summary())
     return EXIT_ROWS_REJECTED if result.rejected else EXIT_OK
 
 
@@ -75,6 +77,7 @@ def cmd_build(args) -> int:
           f"test lines {totals.test_excluded:,.2f}")
     for t in kpi_sql.line_type_totals(con):
         print(f"  {t.line_type:<10} lines: {t.lines:>6,}  amount: {t.amount:>12,.2f}")
+    print(match_cancellations(result.accepted).summary())
     print(f"wrote {path}")
     return EXIT_OK
 

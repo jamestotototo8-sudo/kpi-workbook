@@ -5,13 +5,13 @@
   "python": "3.12.14",
   "machine": "Darwin arm64",
   "median_seconds": {
-    "read": 0.024,
-    "validate_clean": 0.17,
-    "sql_kpis": 0.096,
-    "workbook": 1.424,
-    "total": 1.775
+    "read": 0.023,
+    "validate_clean": 0.163,
+    "sql_kpis": 0.088,
+    "workbook": 1.384,
+    "total": 1.664
   },
-  "lines_per_second": 10690,
+  "lines_per_second": 11397,
   "result": {
     "rows_read": 18969,
     "accepted": 18323,
