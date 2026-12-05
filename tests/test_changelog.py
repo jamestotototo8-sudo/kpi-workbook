@@ -130,9 +130,10 @@ def test_every_merged_pull_request_is_under_a_version_heading():
     if merged is None:
         pytest.skip("no full git history here (shallow clone or no git)")
     # #21 is the first pull request after 0.1.0; everything before it was the
-    # 0.1.0 foundation, committed directly.
+    # 0.1.0 foundation, committed directly. A pull request merged after the
+    # newest release is named under [Unreleased] until the next release.
     after_0_1_0 = {n for n in merged if n >= 21}
-    named = {int(n) for _, _, body in released() for n in PR_REF.findall(body)}
+    named = {int(n) for _, _, body in sections() for n in PR_REF.findall(body)}
     assert after_0_1_0 <= named, sorted(after_0_1_0 - named)
 
 
