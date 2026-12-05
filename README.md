@@ -787,6 +787,56 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   and adjustment credits are not. The unmatched figures are a check, not a
   correction: net revenue is not changed by them.
 
+## What I learned
+
+- A KPI is a definition before it is a number. In the UCI data, postage,
+  bank charges, manual adjustments and a test line sit in the same columns
+  as product sales. Once they were classed by stock code, net revenue on the
+  extract moved from 420,300.15 to 420,442.17 and orders from 782 to 770,
+  so AOV went from 557.92 to 550.74. None of the rows changed; only what
+  counts as a sale did.
+- The last month of a file is usually not a whole month. Both UCI year
+  sheets stop on 9 December, which a plain month-over-month figure shows as
+  a fall of about 70% against November, although sales per day were within
+  5%.
+  Marking partial months and keeping them out of growth matters more than
+  any growth formula.
+- Most bad rows are dull. Of the 646 lines rejected on the extract, 513 are
+  exact duplicates (E108) and 133 zero prices (E106); on the full year
+  sheets it is the same story at 10,550 and 7,780 rejections. Listing each
+  one with its row and a fix is what makes the totals believable.
+- Computing every KPI twice, once in SQL and once as a spreadsheet formula,
+  catches mistakes that tests on one side miss. `reconcile` compares 816
+  cells on the extract; it is the check that runs on every change.
+- A sample can mislead on customer measures. The 2% extract gives a repeat
+  rate of 15.2%; the full year sheets give 63.4% and 62.2%, because the
+  extract keeps about 1 invoice in 50 and so misses most of a customer's
+  other orders.
+- A simple rule can be checked, but it should be tested on real series
+  first. On 35 years of US Census retail data, a 25% month-over-month rule
+  put 67.4% of its flags on recurring seasonal months; the median/MAD rule
+  on the year-over-year change put none there and caught April 2020 in 12
+  of 14 series.
+- Refusing is safer than guessing. A date sent as an Excel serial number or
+  a price written `2,50` is rejected with the reason, not converted, because
+  a wrong guess would change a total without anyone seeing it.
+
+## Next steps
+
+- Release 1.0.0: a tagged build that attaches the wheel and a sample
+  workbook to a GitHub release (roadmap item 20).
+- Open the workbook in Excel and Google Sheets and check the charts, the
+  printed Summary and the CSV apostrophe there; so far only LibreOffice has
+  recalculated or shown them.
+- Let a shop supply its own postage and fee codes instead of the fixed UCI
+  table in `line_types.py`.
+- Allow supplier refunds and expenses dated outside the sales period in the
+  cash view, and export the accepted expense rows to CSV.
+- Recompute the unusual-month flags as formulas, or at least check them in
+  `reconcile`, so that editing a sales line in the workbook updates them.
+- Read dates in other unambiguous formats when the file says which one it
+  uses, rather than rejecting everything that is not `YYYY-MM-DD`.
+
 ## How this was built
 
 Built by Kishore Balaji with AI-assisted coding tools. Kishore reviewed, ran and can
