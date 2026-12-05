@@ -4,6 +4,19 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+### Added
+- docs/WORKED_EXAMPLE.md follows one 12-row made-up file
+  (`tests/fixtures/synthetic_worked_example.csv`) through every step, from
+  the rejected rows to the flagged month, with each printed figure worked out
+  by hand; linked from the README and HOW_IT_WORKS.md. A test fails if the
+  page's input table or build output stop matching the file and the code.
+  (issue #43)
+
+### Changed
+- workbook.py is split into one module per group of sheets (sheet_cells.py,
+  data_sheets.py, monthly_sheet.py, report_sheets.py, charts.py). Built
+  workbooks are unchanged. (#45)
+
 ### Fixed
 - A quantity, price, cost or expense amount of 10^15 or more, such as `1e30`,
   is now rejected as E116 with the row, column and a fix. Before, a quantity
