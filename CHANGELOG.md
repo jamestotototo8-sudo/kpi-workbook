@@ -28,6 +28,12 @@ The workbook, its sheets and the commands are the same as in 0.2.0.
 - Version 1.0.0 in pyproject.toml and `kpi_workbook.__version__`;
   `kpi-workbook --version` prints `kpi-workbook 1.0.0`.
 
+### Fixed
+- `kpi-workbook evaluate-rules` without a file, run from an installed wheel,
+  stopped with a Python traceback: its default Census extract lives in the
+  repository's data/sample, which the wheel does not carry. It now says the
+  file is missing, asks for the path and exits 2.
+
 ## [0.2.0] - 2026-12-04
 
 Everything merged after 0.1.0: pull requests #21 to #38, one per roadmap
