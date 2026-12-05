@@ -31,6 +31,7 @@ Cancellations: CA2 (K2, CARD, 4) is covered by A2's 10 cards: matched.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -137,3 +138,55 @@ def test_only_march_is_flagged_and_only_by_rule_1(con):
     assert unusual == [("2024-03", "mom")]
     for rule in ("yoy", "mad"):
         assert flags.status_counts(results[rule])[flags.NOT_ENOUGH_HISTORY] == 2
+
+
+# --- docs/WORKED_EXAMPLE.md must stay true to the file and the code ---------
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = (ROOT / "docs" / "WORKED_EXAMPLE.md").read_text()
+DOC_COLUMNS = ["order_id", "order_date", "customer_id", "product_id",
+               "quantity", "unit_price", "unit_cost"]
+
+
+def test_doc_input_table_is_the_fixture():
+    import csv
+
+    with FIXTURE.open(newline="") as f:
+        rows = [[r[c] for c in DOC_COLUMNS] for r in csv.DictReader(f)]
+    table = re.findall(r"^\| (\d+) \| (.*) \|$", DOC, flags=re.M)
+    got = [[cell.strip() for cell in rest.split("|")] for _, rest in table]
+    assert [int(n) for n, _ in table] == list(range(2, 2 + len(rows)))
+    assert got == rows
+
+
+def test_doc_build_output_is_what_build_prints(capsys, tmp_path, monkeypatch):
+    from kpi_workbook.cli import main
+
+    monkeypatch.chdir(ROOT)
+    out = tmp_path / "worked_example.xlsx"
+    code = main(["build", str(FIXTURE.relative_to(ROOT)), "--period-start", "2024-02-01",
+                 "--period-end", "2024-03-31", "-o", str(out)])
+    assert code == 0
+    printed = capsys.readouterr().out.replace(str(out), "out/worked_example.xlsx")
+    block = DOC.split("It prints:\n\n```\n", 1)[1].split("```", 1)[0]
+    assert block == printed
+
+
+def test_doc_period_lines_without_a_stated_period(capsys, tmp_path):
+    from kpi_workbook.cli import main
+
+    assert main(["build", str(FIXTURE), "-o", str(tmp_path / "x.xlsx")]) == 0
+    printed = capsys.readouterr().out
+    for line in printed.splitlines():
+        if line.lstrip().startswith(("period:", "latest full month:")):
+            assert f"    {line.strip()}\n" in DOC, line
+
+
+def test_doc_command_and_links():
+    assert ("kpi-workbook build tests/fixtures/synthetic_worked_example.csv "
+            "--period-start 2024-02-01 --period-end 2024-03-31 "
+            "-o out/worked_example.xlsx") in DOC
+    readme = (ROOT / "README.md").read_text()
+    how = (ROOT / "docs" / "HOW_IT_WORKS.md").read_text()
+    assert "(docs/WORKED_EXAMPLE.md)" in readme
+    assert "(WORKED_EXAMPLE.md)" in how

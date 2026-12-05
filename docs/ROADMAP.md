@@ -84,3 +84,6 @@ own tests; numbers go into the README only after the code has produced them.
   next to the number.
 - docs/HOW_IT_WORKS.md is updated with every new KPI or rule, with a worked
   example a business student can explain.
+- docs/WORKED_EXAMPLE.md follows one made-up file through every step. Its
+  input table and printed output are checked against the file and the code
+  by tests/test_worked_example.py, so a change to a KPI updates the page too.

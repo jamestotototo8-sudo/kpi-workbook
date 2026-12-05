@@ -163,7 +163,12 @@ revenue number nobody can trace back to the lines it came from.
    as `n/a`, never as 0.
 
 Each rule and KPI is explained with a worked example in
-[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md). To see the whole method on one
+file, [docs/WORKED_EXAMPLE.md](docs/WORKED_EXAMPLE.md) follows 12 made-up rows
+through every step (two rejected, a postage line, a bank charge, a matched and
+an unmatched cancellation, unit costs, a line without a customer ID) and works
+out each printed figure by hand: net revenue 70.00, 5 orders, AOV 15.90, gross
+margin 42.00 (64.1%), repeat rate 33.3% and March flagged at -69.2%.
 
 ## Architecture
 

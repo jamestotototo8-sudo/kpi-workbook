@@ -18,6 +18,11 @@ broken on purpose). Section 9 ends with
 .xlsx template with costs and expenses, to show margin and cash together.
 The tests assert exactly these figures.
 
+Each section below uses its own file. To follow one file through every step
+at once, from the rejected rows to the flagged month, read
+[WORKED_EXAMPLE.md](WORKED_EXAMPLE.md): 12 made-up rows, every figure worked
+out by hand.
+
 ## 1. The input: one row per invoice line
 
 A sales sheet has one row per product on an order (an "invoice line"). The
