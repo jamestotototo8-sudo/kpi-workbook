@@ -70,3 +70,16 @@ def test_each_sheet_measured_on_its_own(tmp_path, capsys):
     assert "| net revenue (GBP) | 55.50 | 93.00 |" in table
     assert "| rows read | 6 | 5 |" in capsys.readouterr().out
 
+
+def test_readme_full_uci_table_is_the_committed_results():
+    """The README table on the full UCI sheets must be printed from the
+    committed results file, not typed by hand."""
+    report = json.loads((ROOT / "benchmarks" / "results_full_uci.json").read_text())
+    assert report["input"] == "data/raw/online_retail_II.xlsx"
+    assert [e["sheet"] for e in report["sheets"]] == ["Year 2009-2010", "Year 2010-2011"]
+    for e in report["sheets"]:
+        f = e["result"]
+        assert f["accepted"] + f["rejected"] == f["rows_read"]
+        assert sum(f["rejected_by_code"].values()) == f["rejected"]
+    readme = (ROOT / "README.md").read_text()
+    assert "\n".join(bench.sheet_table(report)) in readme

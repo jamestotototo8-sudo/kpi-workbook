@@ -5,6 +5,12 @@ All notable changes to this project are listed here.
 ## [Unreleased]
 
 ### Added
+- `benchmarks/bench.py --sheet NAME` (repeatable) measures each sheet of an
+  .xlsx on its own and prints a Markdown table. Run on both full UCI year
+  sheets (`benchmarks/results_full_uci.json`, in the README): 525,461 and
+  541,910 lines read, 10,550 and 7,780 rejected (mostly E108 duplicates and
+  E106 zero prices), about 87 and 92 seconds per sheet for the whole
+  pipeline, peak memory about 4.6 GB.
 - A made-up illustration shop, `tests/fixtures/synthetic_illustration_shop.xlsx`
   (written by `scripts/make_synthetic_illustration.py`), in the .xlsx
   template with a unit cost on every product line, an Expenses sheet and an

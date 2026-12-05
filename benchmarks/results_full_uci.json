@@ -1,0 +1,79 @@
+{
+  "version": "0.1.0",
+  "input": "data/raw/online_retail_II.xlsx",
+  "repeats": 3,
+  "python": "3.12.14",
+  "machine": "Darwin arm64",
+  "peak_memory_mb": 4584.7,
+  "sheets": [
+    {
+      "sheet": "Year 2009-2010",
+      "median_seconds": {
+        "read": 7.78,
+        "validate_clean": 2.035,
+        "sql_kpis": 9.405,
+        "workbook": 67.445,
+        "total": 86.71
+      },
+      "lines_per_second": 6060,
+      "result": {
+        "rows_read": 525461,
+        "accepted": 514911,
+        "rejected": 10550,
+        "rejected_by_code": {
+          "E106": 3687,
+          "E107": 3,
+          "E108": 6859,
+          "E109": 1
+        },
+        "warnings_by_code": {
+          "W201": 104179
+        },
+        "months": 13,
+        "net_revenue": 9709380.58,
+        "product_revenue": 9558223.58,
+        "postage": 168894.35,
+        "discounts": -7788.32,
+        "adjustments": -9949.03,
+        "fees_excluded": -67630.07,
+        "test_excluded": 203.5,
+        "orders": 20573,
+        "aov": 476.63
+      }
+    },
+    {
+      "sheet": "Year 2010-2011",
+      "median_seconds": {
+        "read": 7.981,
+        "validate_clean": 2.154,
+        "sql_kpis": 9.991,
+        "workbook": 72.248,
+        "total": 92.404
+      },
+      "lines_per_second": 5865,
+      "result": {
+        "rows_read": 541910,
+        "accepted": 534130,
+        "rejected": 7780,
+        "rejected_by_code": {
+          "E106": 2515,
+          "E107": 2,
+          "E108": 5263
+        },
+        "warnings_by_code": {
+          "W201": 132565
+        },
+        "months": 13,
+        "net_revenue": 9984778.64,
+        "product_revenue": 9772003.97,
+        "postage": 279480.12,
+        "discounts": -5696.22,
+        "adjustments": -61009.23,
+        "fees_excluded": -236629.57,
+        "test_excluded": 0,
+        "orders": 19773,
+        "aov": 518.28
+      }
+    }
+  ]
+}
