@@ -13,7 +13,10 @@ customer ID) and `tests/fixtures/synthetic_yoy_partial.csv` (15 lines, one a
 month from mid-January 2023 to 10 March 2024), and for the cash view
 `tests/fixtures/synthetic_cash_sales.csv` (7 lines, January to March 2024)
 with `tests/fixtures/synthetic_cash_expenses.csv` (13 expense rows, 7 of them
-broken on purpose). The tests assert exactly these figures.
+broken on purpose). Section 9 ends with
+`tests/fixtures/synthetic_illustration_shop.xlsx`, a made-up shop in the
+.xlsx template with costs and expenses, to show margin and cash together.
+The tests assert exactly these figures.
 
 ## 1. The input: one row per invoice line
 
@@ -538,6 +541,47 @@ opening balance `=` the closing balance one row up, and closing balance
 `=opening + net cash flow`. The Dashboard shows the stated opening balance,
 total cash in, cash out, net cash flow and the closing balance at the end of
 the period (the last Monthly row).
+
+### Margin and cash together: the made-up illustration shop
+
+The UCI data has neither cost nor expenses, so margin and cash out are
+`not available` on it. `tests/fixtures/synthetic_illustration_shop.xlsx` is
+a **made-up** shop (an "About this file" sheet says so) in the .xlsx
+template: a Sales sheet with a unit cost on every product line and an
+Expenses sheet in the same file, so no `--expenses` is needed. Nothing is
+learned from it about any real business; it only lets you follow margin and
+cash through one example.
+
+    kpi-workbook build tests/fixtures/synthetic_illustration_shop.xlsx --period-start 2024-01-01 --period-end 2024-04-30 --opening-balance 400 -o out/illustration.xlsx
+
+Products (price / cost per unit): mug 8 / 3, candle 12 / 5, print 20 / 9.
+
+| month | product lines | product revenue | cost of goods | gross margin |
+|---|---|---|---|---|
+| 2024-01 | 5 mugs 40, 3 candles 36, 2 prints 40 | 116.00 | 15 + 15 + 18 = 48.00 | 68.00 |
+| 2024-02 | 4 prints 80, 1 print returned -20, 10 mugs 80 | 140.00 | 36 - 9 + 30 = 57.00 | 83.00 |
+| 2024-03 | 6 mugs 48, 2 candles 24, 3 prints 60 | 132.00 | 18 + 10 + 27 = 55.00 | 77.00 |
+| 2024-04 | 5 candles 60, 4 mugs 32 | 92.00 | 25 + 12 = 37.00 | 55.00 |
+| total | | 480.00 | 197.00 | 283.00 |
+
+Margin % = 283 / 480 = 59.0%. Two orders also pay 4.50 postage, so net
+revenue is 480 + 9 = 489.00; postage has no cost in the data and stays out of
+margin. The returned print comes back at its cost of 9, as if it went back
+on the shelf.
+
+Cash, with an opening balance of 400:
+
+| month | cash in | cash out | net cash flow | closing balance |
+|---|---|---|---|---|
+| 2024-01 | 120.50 | rent 100 + stock 150 = 250.00 | -129.50 | 400 - 129.50 = 270.50 |
+| 2024-02 | 140.00 | rent 100 + card fees 4.20 = 104.20 | 35.80 | 270.50 + 35.80 = 306.30 |
+| 2024-03 | 132.00 | rent 100 + stock 90 = 190.00 | -58.00 | 306.30 - 58 = 248.30 |
+| 2024-04 | 96.50 | rent 100 + wages 60 = 160.00 | -63.50 | 248.30 - 63.50 = 184.80 |
+
+Check: 400 + 489.00 - 704.20 = 184.80. What it shows: the shop
+made a gross margin of 58% to 60% every month and still had less
+cash at the end than at the start, because opening stock (150) and rent
+are paid whatever is sold. Margin and cash answer different questions.
 
 ## 10. Computed twice: SQL and spreadsheet formulas
 
