@@ -20,13 +20,13 @@ The workbook, its sheets and the commands are the same as in 0.2.0.
   (`scripts/release_notes.py TAG --check`), builds the wheel and source
   archive, installs the wheel into an empty virtual environment, checks that
   `kpi-workbook --version` prints the tag's version, builds the sample
-  workbook with that installed copy and creates the release.
+  workbook with that installed copy and creates the release. (#40)
 - A `wheel` job in CI makes the same install check on every push and pull
-  request.
+  request. (#40)
 
 ### Changed
 - Version 1.0.0 in pyproject.toml and `kpi_workbook.__version__`;
-  `kpi-workbook --version` prints `kpi-workbook 1.0.0`.
+  `kpi-workbook --version` prints `kpi-workbook 1.0.0`. (#40)
 
 ### Fixed
 - `kpi-workbook evaluate-rules` without a file, run from an installed wheel,
