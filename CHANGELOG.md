@@ -4,6 +4,30 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+Version 1.0.0 is the first release built from a version tag: the wheel, the
+source archive and a sample workbook built from the committed UCI extract are
+attached to the GitHub release, and the text of the release is this entry.
+The workbook, its sheets and the commands are the same as in 0.2.0.
+
+### Added
+- README sections 'What I learned' and 'Next steps', and the 0.2.0 entry of
+  this file naming the pull request behind each change; tests/test_changelog.py
+  fails when a merged pull request is missing from it. (#39)
+- `.github/workflows/release.yml`: runs when a tag such as `v1.0.0` is pushed.
+  It checks that the tag, pyproject.toml, the package and this file agree
+  (`scripts/release_notes.py TAG --check`), builds the wheel and source
+  archive, installs the wheel into an empty virtual environment, checks that
+  `kpi-workbook --version` prints the tag's version, builds the sample
+  workbook with that installed copy and creates the release.
+- A `wheel` job in CI makes the same install check on every push and pull
+  request.
+
+### Changed
+- Version 1.0.0 in pyproject.toml and `kpi_workbook.__version__`;
+  `kpi-workbook --version` prints `kpi-workbook 1.0.0`.
+
 ## [0.2.0] - 2026-12-04
 
 Everything merged after 0.1.0: pull requests #21 to #38, one per roadmap

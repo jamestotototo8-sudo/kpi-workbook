@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kpi-workbook"
-version = "0.2.0"
+version = "1.0.0"
 description = "Turn a raw sales sheet into a checked monthly KPI workbook for Excel and Google Sheets"
 readme = "README.md"
 requires-python = ">=3.10"
