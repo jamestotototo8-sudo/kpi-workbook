@@ -52,7 +52,9 @@ revenue number nobody can trace back to the lines it came from.
    date system, but it is not converted because files using the 1904 system
    differ by 1,462 days), and a price written with a decimal comma such as
    `2,50` (E115; `1,234` stays E104, since it is one thousand two hundred
-   and thirty-four in the UK).
+   and thirty-four in the UK). A quantity, price, cost or expense amount of
+   10^15 or more, such as `1e30`, is E116: a spreadsheet cannot hold it
+   exactly, and before this check such a quantity stopped the build.
 3. **Line types.** Each accepted line is labelled product, postage, discount,
    adjustment, fee or test from its product_id (UCI codes such as `POST`,
    `DOT`, `D`, `M`, `BANK CHARGES`, `AMAZONFEE`, `TEST001`). Postage,
@@ -135,7 +137,7 @@ revenue number nobody can trace back to the lines it came from.
    sheet, Summary, prints on one portrait page: the headline KPIs and data
    quality as references to the Dashboard cells (`=Dashboard!B5` for net
    revenue), and how many months each flag rule calls unusual, read from the
-   Flags sheet. The last sheet, Definitions, has one row for each of 81
+   Flags sheet. The last sheet, Definitions, has one row for each of 82
    terms: every Dashboard KPI and Monthly column, the three flag rules and
    their results, the data-quality counts, every validation code and line
    type, each with where it is in the workbook, its definition, when it is
@@ -632,7 +634,7 @@ What the counts say:
   price (the largest is -53,594.36); E109 is one manual credit line (`C`
   order, product `M`) with a positive quantity. Both are listed with their
   row on the Rejected Rows sheet after `build`.
-- None of E101-E105 or E110-E115 fires on the real sheets, so those paths
+- None of E101-E105 or E110-E116 fires on the real sheets, so those paths
   rest on the made-up fixtures.
 - About one accepted line in five (20.2% and 24.8%, W201) has no customer
   ID. Those lines stay in revenue; they are left out of the repeat-customer

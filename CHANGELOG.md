@@ -4,6 +4,13 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+### Fixed
+- A quantity, price, cost or expense amount of 10^15 or more, such as `1e30`,
+  is now rejected as E116 with the row, column and a fix. Before, a quantity
+  of `1e30` stopped `build` with a Python traceback (SQLite could not store
+  it) and a price of `1e308` made net revenue print as `inf`.
+  The Definitions sheet has 82 rows.
+
 ## [1.0.0] - 2026-12-04
 
 Version 1.0.0 is the first release built from a version tag: the wheel, the
@@ -20,13 +27,13 @@ The workbook, its sheets and the commands are the same as in 0.2.0.
   (`scripts/release_notes.py TAG --check`), builds the wheel and source
   archive, installs the wheel into an empty virtual environment, checks that
   `kpi-workbook --version` prints the tag's version, builds the sample
-  workbook with that installed copy and creates the release.
+  workbook with that installed copy and creates the release. (#40)
 - A `wheel` job in CI makes the same install check on every push and pull
-  request.
+  request. (#40)
 
 ### Changed
 - Version 1.0.0 in pyproject.toml and `kpi_workbook.__version__`;
-  `kpi-workbook --version` prints `kpi-workbook 1.0.0`.
+  `kpi-workbook --version` prints `kpi-workbook 1.0.0`. (#40)
 
 ### Fixed
 - `kpi-workbook evaluate-rules` without a file, run from an installed wheel,
