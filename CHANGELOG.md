@@ -4,6 +4,11 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+### Changed
+- workbook.py is split into one module per group of sheets (sheet_cells.py,
+  data_sheets.py, monthly_sheet.py, report_sheets.py, charts.py). Built
+  workbooks are unchanged. (#45)
+
 ### Fixed
 - A quantity, price, cost or expense amount of 10^15 or more, such as `1e30`,
   is now rejected as E116 with the row, column and a fix. Before, a quantity
