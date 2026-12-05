@@ -5,6 +5,9 @@ quarantine with row conservation, SQLite KPIs (revenue, orders, AOV,
 month-over-month growth), a workbook with live formulas, the CLI, the data
 fetch script with committed extracts, tests, a benchmark and CI.
 
+Version 0.2.0 holds items 1 to 18 below (pull requests #21 to #38) and item
+19; CHANGELOG.md lists each change with the pull request that made it.
+
 The rest is built one pull request per item, in this order. Each item adds its
 own tests; numbers go into the README only after the code has produced them.
 
@@ -62,7 +65,7 @@ own tests; numbers go into the README only after the code has produced them.
 18. **Update the architecture diagram and add the CI badge** (done: README diagram and module table, docs/DESIGN.md modules, tests/test_architecture.py)
    What: refresh the mermaid diagram and module table for reconcile, flags, rule_eval and cash; add the GitHub Actions badge to the README. Why: the diagram must match the code. Done when: every module in src/ appears in the diagram and table.
 
-19. **CHANGELOG, 'What I learned' and 'Next steps'**
+19. **CHANGELOG, 'What I learned' and 'Next steps'** (done: CHANGELOG 0.2.0 naming pull requests #21-#38, README sections, tests/test_changelog.py)
    What: CHANGELOG.md with a version heading per release (0.1.0 onwards); README sections 'What I learned' and 'Next steps' written plainly. Why: shows how the project grew and what is still missing. Done when: every merged change since 0.1.0 is listed under a version heading.
 
 20. **Release v1.0.0**
