@@ -291,6 +291,43 @@ E101, E102, E104, E108 and E111, two of E110) and
 Month by month the balance is 550.00, 445.00 and 549.50, worked through by
 hand in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
+### Margin and cash together: a made-up illustration shop
+
+**This shop is made up. No finding comes from it.** The UCI data has no unit
+cost and no expenses, so on it margin and cash out can only say
+`not available`. To show those paths working in one file, a small illustration
+was typed by hand in the template:
+`tests/fixtures/synthetic_illustration_shop.xlsx`, written by
+`python scripts/make_synthetic_illustration.py`. It has a Sales sheet (13
+lines of three made-up products, each with a unit cost, January to April
+2024), an Expenses sheet (8 rows: rent, stock, card fees, wages) and an
+"About this file" sheet that says it is made up. The figures below show that
+the calculations run; they say nothing about any real business.
+
+    kpi-workbook build tests/fixtures/synthetic_illustration_shop.xlsx --period-start 2024-01-01 --period-end 2024-04-30 --opening-balance 400 -o out/illustration.xlsx
+
+![Real output of kpi-workbook build on the made-up illustration shop](docs/illustration_build_output.png)
+
+The image is the real output, captured with
+`python scripts/capture_terminal.py docs/illustration_build_output.png -- <the command above>`.
+Month by month, as the tool computes them and as worked by hand in
+`tests/test_synthetic_illustration.py` and
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md):
+
+| month | net revenue | cost of goods | gross margin | margin % | cash out | closing balance |
+|---|---|---|---|---|---|---|
+| 2024-01 | 120.50 | 48.00 | 68.00 | 58.6% | 250.00 | 270.50 |
+| 2024-02 | 140.00 | 57.00 | 83.00 | 59.3% | 104.20 | 306.30 |
+| 2024-03 | 132.00 | 55.00 | 77.00 | 58.3% | 190.00 | 248.30 |
+| 2024-04 | 96.50 | 37.00 | 55.00 | 59.8% | 160.00 | 184.80 |
+| total | 489.00 | 197.00 | 283.00 | 59.0% | 704.20 | 184.80 |
+
+Margin % is gross margin over product revenue (480.00); the 9.00 of postage
+is in net revenue and cash in but not in margin. February's cost of goods
+includes a returned print taken back at its cost (-9.00). CI builds this file
+and runs `kpi-workbook reconcile` on it; LibreOffice was not installed on the
+machine where this section was written, so the recalculation was not run there.
+
 ### Repeat customers: the extract against the full file
 
 The 15.2% repeat rate of the extract is low because of the sampling, not the

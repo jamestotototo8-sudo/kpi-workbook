@@ -50,7 +50,7 @@ own tests; numbers go into the README only after the code has produced them.
 14. **Stricter validation: future dates, Excel serial dates and decimal commas** (done: codes E112-E115, `--from`, `--run-date`, tests/test_strict_validation.py)
    What: new codes for dates after the run date or before a --from date, numbers sent as Excel date serials, and '2,50' decimal-comma prices, each with row, column and fix. Why: these are common in exports from European or POS systems. Done when: one malformed fixture per new code asserts the row, column and message, and row conservation still holds.
 
-15. **Synthetic illustration with cost and expenses, clearly labelled**
+15. **Synthetic illustration with cost and expenses, clearly labelled** (done: `scripts/make_synthetic_illustration.py`, tests/fixtures/synthetic_illustration_shop.xlsx, docs/illustration_build_output.png)
    What: tests/fixtures/synthetic_illustration_*.xlsx in the template, labelled made-up, and a README section showing margin and cash working on it. Why: the UCI data has no cost or expenses, so the margin and cash paths need a visible example. Done when: the build output is captured and the README says plainly that no findings come from it.
 
 16. **Measured results on the full UCI file, split by year sheet**

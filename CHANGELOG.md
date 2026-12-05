@@ -5,6 +5,14 @@ All notable changes to this project are listed here.
 ## [Unreleased]
 
 ### Added
+- A made-up illustration shop, `tests/fixtures/synthetic_illustration_shop.xlsx`
+  (written by `scripts/make_synthetic_illustration.py`), in the .xlsx
+  template with a unit cost on every product line, an Expenses sheet and an
+  "About this file" sheet saying it is made up. The README shows its real
+  build output: gross margin 283.00 on 480.00 of product revenue (59.0%)
+  and, from an opening balance of 400, a closing balance of 184.80. No
+  finding is drawn from it; it shows the margin and cash paths the UCI data
+  cannot.
 - Four validation codes for exports from European or till systems, each with
   the row, column and a fix: E112 order date after the run date
   (`--run-date`, default today), E113 order date before the new `--from`
