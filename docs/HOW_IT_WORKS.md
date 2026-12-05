@@ -1023,8 +1023,43 @@ fix shown on Rejected Rows, so the definitions cannot drift from what the
 code does. The tests check that every Dashboard label and every Monthly
 column has a definition row and that every section number exists here.
 
-## 16. What the tool does not do yet
+## 16. Version numbers and the 1.0.0 release
 
-The items in `docs/ROADMAP.md` after the CSV export (stricter validation,
-the illustration file, the full-file results, screenshots, the release) are
-not in this version, and no result for them is claimed.
+A version number is a label for one exact state of the code, so a reader can
+say "the figures in this README came from kpi-workbook 1.0.0" and someone else
+can install that same state. The label is written in two places,
+`pyproject.toml` (what the installer reads) and `kpi_workbook/__init__.py`
+(what `kpi-workbook --version` prints), and CHANGELOG.md has a heading for it.
+
+A *wheel* is the ready-to-install file of a Python package
+(`kpi_workbook-1.0.0-py3-none-any.whl`). `pip install` on it gives the
+`kpi-workbook` command without the rest of the repository.
+
+The release is made by `.github/workflows/release.yml` when a tag such as
+`v1.0.0` is pushed. Worked through for 1.0.0:
+
+1. `scripts/release_notes.py v1.0.0 --check` drops the `v`, then compares
+   `1.0.0` with pyproject.toml (`1.0.0`) and `__init__.py` (`1.0.0`). Had
+   either said `0.2.0`, it would print `__init__.py says 0.2.0, the tag says
+   1.0.0` and stop the release (exit 1). It then copies the text under
+   `## [1.0.0] - 2026-12-04` in CHANGELOG.md, up to the `## [0.2.0]` heading,
+   as the release text.
+2. The wheel is built and installed into a new, empty environment, so it is
+   tested the way a user would get it, not from the source folder.
+   `kpi-workbook --version` there must print exactly `kpi-workbook 1.0.0`.
+3. That installed copy builds a sample workbook from the committed UCI
+   extract (`kpi-workbook-1.0.0-uci-sample.xlsx`), and the wheel, the source
+   archive and the workbook are attached to the GitHub release.
+
+The CI `wheel` job repeats step 2 and the build on every push and pull
+request, so a packaging fault shows up before a tag is made.
+
+One thing the wheel does not carry is the data folder. `kpi-workbook
+evaluate-rules` therefore needs the Census CSV path when run from an
+installed wheel; without it, it says which file is missing and exits 2.
+
+## 17. What the tool does not do yet
+
+The workbook has not been opened in Excel or Google Sheets by the tests; only
+LibreOffice recalculates and pictures it. The README sections 'Limitations'
+and 'Next steps' list what is still missing, and no result for it is claimed.

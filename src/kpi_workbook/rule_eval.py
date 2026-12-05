@@ -224,6 +224,13 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
 
 
 def run(args) -> int:
+    if not Path(args.input).is_file():
+        # An installed wheel does not carry data/sample, so the default path
+        # only exists in a checkout of the repository.
+        print(f"no such file: {args.input}\n"
+              "Give the Census CSV as the first argument, for example "
+              "data/sample/census_mrts_nsa.csv from the repository.", file=sys.stderr)
+        return 2
     shocks = tuple(m.strip() for m in args.shock_months.split(",") if m.strip())
     print(report(read_series(args.input), shocks, per_series=not args.summary_only))
     return 0

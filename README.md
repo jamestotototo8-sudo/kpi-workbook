@@ -6,7 +6,7 @@ A command-line tool that turns a raw sales sheet (CSV or .xlsx) into a checked
 monthly KPI workbook that opens in Excel and Google Sheets. Bad rows are not
 silently dropped: each one is listed with its row, column, reason and fix.
 
-Status: version 0.1.0, the foundation. Revenue (split into products, postage,
+Status: version 1.0.0 (see CHANGELOG.md). Revenue (split into products, postage,
 discounts and adjustments, with fees and test lines kept out), orders, average
 order value and month-over-month growth work end to end, cancellations without a
 matching sale are listed, gross margin is shown when unit cost is supplied, the
@@ -652,6 +652,18 @@ need to close other programs to build a full year sheet.
 
 Requires Python 3.10 or newer.
 
+To use the tool only, install the wheel attached to the GitHub release
+(made by `.github/workflows/release.yml` from the tag `v1.0.0`):
+
+    python -m venv kpi && . kpi/bin/activate
+    pip install kpi_workbook-1.0.0-py3-none-any.whl
+    kpi-workbook --version                             # kpi-workbook 1.0.0
+
+The release also carries `kpi-workbook-1.0.0-uci-sample.xlsx`, the workbook
+built from the committed UCI extract by that installed wheel.
+
+To work on the code and run the tests, clone the repository instead:
+
     python -m venv .venv && . .venv/bin/activate
     pip install -e ".[dev]"
 
@@ -690,6 +702,8 @@ Requires Python 3.10 or newer.
     python -m kpi_workbook.fetch                       # re-download the public data
     python scripts/screenshot_sheets.py                # docs/dashboard.png and
                                                        # docs/rejected_rows.png (needs LibreOffice)
+    python scripts/release_notes.py v1.0.0 --check     # the 1.0.0 CHANGELOG entry; exit 1 if
+                                                       # the tag and the code's version differ
 
 Open the workbook in Excel, LibreOffice or Google Sheets (File > Import). The
 KPI cells are formulas, so the spreadsheet program calculates them on opening.
@@ -780,6 +794,10 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   Expense rows that were accepted are not exported yet; their totals are in
   summary.csv.
 - Amounts are added as floating-point numbers and shown to 2 decimals.
+- The wheel carries the code, not the data folder. Installed from the wheel,
+  `kpi-workbook evaluate-rules` needs the Census CSV path
+  (`data/sample/census_mrts_nsa.csv` in the repository) and `python -m
+  kpi_workbook.fetch` is meant for a clone of the repository.
 - Cancellation matching needs the same customer_id and the same product_id.
   A cancellation without a customer ID cannot be checked and is listed as
   "no customer". A sale and its cancellation keyed under different stock codes
@@ -823,8 +841,8 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
 
 ## Next steps
 
-- Release 1.0.0: a tagged build that attaches the wheel and a sample
-  workbook to a GitHub release (roadmap item 20).
+- Ship the Census extract inside the package, so `evaluate-rules` works
+  from the 1.0.0 wheel without a path.
 - Open the workbook in Excel and Google Sheets and check the charts, the
   printed Summary and the CSV apostrophe there; so far only LibreOffice has
   recalculated or shown them.

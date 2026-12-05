@@ -149,3 +149,13 @@ def test_committed_census_extract_runs():
     summary = rule_eval.summarise([rule_eval.evaluate_series(s) for s in series])
     # months tested: 416, 405 and 399 per series (1, 12 and 18 months of history)
     assert [s.tested for s in summary] == [14 * 416, 14 * 405, 14 * 399]
+
+
+def test_missing_census_file_exits_2_with_a_hint(tmp_path, capsys):
+    # What an installed wheel sees: the default path points into a checkout
+    # of the repository, which is not there.
+    missing = tmp_path / "data" / "sample" / "census_mrts_nsa.csv"
+    assert cli.main(["evaluate-rules", str(missing)]) == 2
+    err = capsys.readouterr().err
+    assert f"no such file: {missing}" in err
+    assert "Give the Census CSV as the first argument" in err

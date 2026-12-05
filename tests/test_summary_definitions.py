@@ -259,4 +259,4 @@ def test_each_term_is_defined_once_and_its_section_exists():
     headings = dict(re.findall(r"^## (\d+)\. (.+)$", HOW_IT_WORKS.read_text(), re.M))
     for d in DEFINITIONS:
         assert str(d.section) in headings, (d.term, d.section)
-    assert "Summary" in headings[str(max(int(n) for n in headings) - 1)]
+    assert "Summary" in headings["15"]
