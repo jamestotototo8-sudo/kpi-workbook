@@ -68,7 +68,7 @@ own tests; numbers go into the README only after the code has produced them.
 19. **CHANGELOG, 'What I learned' and 'Next steps'** (done: CHANGELOG 0.2.0 naming pull requests #21-#38, README sections, tests/test_changelog.py)
    What: CHANGELOG.md with a version heading per release (0.1.0 onwards); README sections 'What I learned' and 'Next steps' written plainly. Why: shows how the project grew and what is still missing. Done when: every merged change since 0.1.0 is listed under a version heading.
 
-20. **Release v1.0.0**
+20. **Release v1.0.0** (done: version 1.0.0, CHANGELOG 1.0.0, .github/workflows/release.yml, scripts/release_notes.py, CI `wheel` job, tests/test_release.py)
    What: bump the version to 1.0.0, add the 1.0.0 CHANGELOG entry, and a tag-triggered workflow that builds the wheel and attaches it plus a sample workbook to a GitHub release. Why: a versioned tool is easier to install and cite. Done when: CI passes, the wheel installs in a clean environment and `kpi-workbook --version` prints 1.0.0.
 
 ## Rules that stay
