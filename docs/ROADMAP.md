@@ -59,7 +59,7 @@ own tests; numbers go into the README only after the code has produced them.
 17. **Screenshots of the Dashboard and Rejected Rows sheets** (done: `screenshot.py`, `scripts/screenshot_sheets.py`, docs/dashboard.png, docs/rejected_rows.png)
    What: a script that converts the built workbook to PNG with LibreOffice headless (after recalculation) and commits docs/dashboard.png and docs/rejected_rows.png, embedded in the README. Why: readers should see the real workbook, not only terminal output. Done when: the images come from the script on the UCI extract and the README shows them.
 
-18. **Update the architecture diagram and add the CI badge**
+18. **Update the architecture diagram and add the CI badge** (done: README diagram and module table, docs/DESIGN.md modules, tests/test_architecture.py)
    What: refresh the mermaid diagram and module table for reconcile, flags, rule_eval and cash; add the GitHub Actions badge to the README. Why: the diagram must match the code. Done when: every module in src/ appears in the diagram and table.
 
 19. **CHANGELOG, 'What I learned' and 'Next steps'**
