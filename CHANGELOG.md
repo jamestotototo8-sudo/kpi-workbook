@@ -4,6 +4,14 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+### Changed
+- The README architecture diagram shows every module in `src/kpi_workbook`,
+  including the cash path (expenses.py into the cash views of kpi_sql.py,
+  into the workbook and reconcile.py), screenshot.py and `__main__.py`; the
+  module table and docs/DESIGN.md list them all, and
+  `tests/test_architecture.py` fails when a module is missing from any of
+  the three. The README opens with the CI status badge.
+
 ### Fixed
 - CI installs `libreoffice-draw` next to `libreoffice-calc`. On Ubuntu the
   PNG export filter lives in the Draw package, so the sheet pictures failed

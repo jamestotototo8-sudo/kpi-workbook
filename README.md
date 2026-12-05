@@ -1,5 +1,7 @@
 # kpi-workbook
 
+[![CI](https://github.com/jamestotototo8-sudo/kpi-workbook/actions/workflows/ci.yml/badge.svg)](https://github.com/jamestotototo8-sudo/kpi-workbook/actions/workflows/ci.yml)
+
 A command-line tool that turns a raw sales sheet (CSV or .xlsx) into a checked
 monthly KPI workbook that opens in Excel and Google Sheets. Bad rows are not
 silently dropped: each one is listed with its row, column, reason and fix.
@@ -168,31 +170,47 @@ flowchart LR
     F[fetch.py<br/>download UCI + Census,<br/>checksums, extracts] --> S[(data/sample/*.csv)]
     S --> R[reader.py<br/>CSV / xlsx + header mapping]
     U[your sales file<br/>CSV or xlsx] --> R
-    T[template.py<br/>column definitions] --> R
+    T[template.py<br/>sales + expense columns,<br/>header mappings] --> R
     R --> V[validate.py<br/>row checks, error codes]
     LT[line_types.py<br/>product / postage / fee ...] --> V
-    C --> E[expenses.py<br/>Expenses sheet or --expenses,<br/>row checks, quarantine]
-    E --> Q
-    E --> W
-    C --> CA[cancellations.py<br/>match each cancellation<br/>to earlier sales]
-    CA --> W
     V --> C[clean.py<br/>accept / quarantine,<br/>row conservation]
-    C --> Q[kpi_sql.py<br/>SQLite views]
+    C --> CA[cancellations.py<br/>match each cancellation<br/>to earlier sales]
+    C --> Q[kpi_sql.py<br/>SQLite views: KPIs, margin,<br/>repeat customers, YoY]
+    U --> E[expenses.py<br/>Expenses sheet or --expenses,<br/>row checks, quarantine]
+    E --> CASH[kpi_sql.py cash views<br/>monthly_cash, totals_cash:<br/>cash in / out, running balance]
+    Q --> CASH
+    OB["--opening-balance"] --> CASH
+    Q --> FL[flags.py<br/>MoM, YoY, median/MAD<br/>unusual-month rules]
+    C --> W[workbook.py<br/>Summary, Dashboard, Monthly, Flags,<br/>Line Types, Clean Data, Expenses,<br/>Rejected Rows, Unmatched Cancellations,<br/>Definitions]
+    Q --> W
+    CASH --> W
+    FL --> W
+    CA --> W
+    E --> W
+    D[definitions.py<br/>every KPI and rule<br/>in plain words] --> W
     C --> EX[export.py<br/>clean data, rejected rows,<br/>summary as escaped CSV]
     Q --> EX
     EX --> CSV[[CSV files]]
-    C --> W[workbook.py<br/>Summary, Dashboard, Monthly, Flags,<br/>Line Types, Clean Data, Expenses,<br/>Rejected Rows, Unmatched Cancellations,<br/>Definitions]
-    D[definitions.py<br/>every KPI and rule<br/>in plain words] --> W
-    Q --> W
     W --> X[[KPI workbook .xlsx]]
-    X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL]
+    X --> RC[reconcile.py<br/>LibreOffice recalculation,<br/>formula vs SQL, cash cells,<br/>Summary copies, error cells]
     Q --> RC
-    Q --> FL[flags.py<br/>MoM, YoY, median/MAD<br/>unusual-month rules]
-    FL --> W
+    CASH --> RC
+    X --> SS[screenshot.py<br/>one sheet as PNG<br/>through LibreOffice]
+    RC --> SS
     CEN[(census_mrts_nsa.csv)] --> RE[rule_eval.py<br/>the three rules on<br/>14 Census series]
     FL --> RE
-    CLI[cli.py<br/>template / validate /<br/>build / reconcile /<br/>evaluate-rules] -.-> R
+    M["__main__.py<br/>python -m kpi_workbook"] --> CLI[cli.py<br/>template / validate /<br/>build / reconcile /<br/>evaluate-rules]
+    CLI -.-> R
+    CLI -.-> E
+    CLI -.-> W
+    CLI -.-> RC
+    CLI -.-> RE
 ```
+
+Solid arrows carry data; dotted arrows are the CLI calling a step. Cash has
+no module of its own: `expenses.py` checks the expense rows and the cash views
+in `kpi_sql.py` turn them, the sales and the opening balance into cash in,
+cash out and a running balance.
 
 | module | one job |
 |---|---|
@@ -203,15 +221,16 @@ flowchart LR
 | `clean.py` | split rows into accepted and rejected; find duplicates; check counts add up |
 | `expenses.py` | find the expense rows (Expenses sheet or `--expenses`); accept or reject each; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
-| `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, cash in, cash out and running balance, totals and line-type totals as SQL views |
+| `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, totals and line-type totals as SQL views; the cash views (`monthly_cash_flow`, `monthly_cash`, `totals_cash`) give cash in, cash out and the running balance |
 | `workbook.py` | write the .xlsx with formulas, the printable Summary and the Definitions sheet; write input text safely as text |
 | `export.py` | write clean_data.csv, rejected_rows.csv and summary.csv; escape formula-like text; read them back |
 | `definitions.py` | each KPI, rule, code and line type in plain words, with its HOW_IT_WORKS section |
-| `flags.py` | the three unusual-month rules on the monthly net revenue series, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |
+| `flags.py` | the three unusual-month rules on the monthly net revenue series, partial months not tested, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |
 | `rule_eval.py` | run the three flag rules on the Census series; flags per 100 months, seasonal share, 2020 shock caught |
-| `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; check the Summary copies; find error cells |
+| `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each Monthly, Dashboard (including the 5 cash cells) and Line Types KPI cell with SQL; check the Summary copies; find error cells |
 | `screenshot.py` | picture one sheet of the built workbook as PNG: recalculate, hide the other sheets, set the print area, convert in LibreOffice |
-| `cli.py` | the `kpi-workbook` command |
+| `cli.py` | the `kpi-workbook` command: template, validate, build, reconcile, evaluate-rules |
+| `__main__.py` | lets `python -m kpi_workbook` run the same command |
 | `fetch.py` | download the public data and rebuild the committed extracts |
 
 ## Results
