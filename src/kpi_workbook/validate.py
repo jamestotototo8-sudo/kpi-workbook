@@ -5,7 +5,7 @@ header is row 1) and the column, so the person who owns the file can find and
 correct it. Codes starting with E stop a row from being used; codes starting
 with W are warnings and the row is still used. Rows of the optional Expenses
 sheet go through the same date, blank and number checks (including E114 and
-E115), plus E110 and E111.
+E115 and E116), plus E110 and E111.
 
 Three habits of exported files are named rather than lumped in with
 "not readable": a date sent as an Excel serial number (E114), a price written
@@ -14,6 +14,12 @@ the run, after the run date (E112) or before a stated --from date (E113).
 None of them is converted silently: a serial number depends on the date
 system of the file that produced it, and '1,234' means 1.234 in Germany and
 1234 in the UK.
+
+A number of 10**15 or more (E116) is refused as well. Excel keeps 15
+significant digits, so such a number cannot be held exactly in a cell; in a
+sales file it is a misread value, such as '1e30' or a barcode pasted into the
+quantity column. Without the check a quantity of 1e30 stopped the build when
+SQLite could not store it, and a price of 1e308 made net revenue 'inf'.
 """
 
 from __future__ import annotations
@@ -69,6 +75,10 @@ CODES: dict[str, tuple[str, str]] = {
     "E115": ("number written with a decimal comma",
              "Use a dot for decimals and no thousands separator, e.g. 2.50 for '2,50', "
              "or export with the dot as the decimal sign."),
+    "E116": ("number too large to be a sales figure",
+             "Numbers of 1,000,000,000,000,000 (10^15) or more cannot be held exactly "
+             "in a spreadsheet; check the column for a misread value, such as a "
+             "barcode or a number written as 1e30."),
     "W201": ("customer_id is blank",
              "Kept for revenue, but the line cannot count towards repeat customers."),
     "W202": ("unit_cost is blank on a product line",
@@ -87,6 +97,9 @@ _SERIAL_TEXT = re.compile(r"\d+(\.\d+)?")
 # '2,50', '-3,99', '1.234,50': one or two digits after a comma. '1,234' is left
 # as E104 because it is a thousands separator in the UK and US.
 _DECIMAL_COMMA = re.compile(r"[+-]?(\d{1,3}(\.\d{3})+|\d+),\d{1,2}")
+# Excel holds 15 significant digits; a quantity, price, cost or expense amount
+# this large or larger is E116.
+NUMBER_LIMIT = 10 ** 15
 
 
 @dataclass(frozen=True)
@@ -224,6 +237,11 @@ def parse_number(value: object) -> float | None:
     return number if number == number and abs(number) != float("inf") else None
 
 
+def too_large(number: float) -> bool:
+    """True when a parsed number is at or above NUMBER_LIMIT in size (E116)."""
+    return abs(number) >= NUMBER_LIMIT
+
+
 def parse_quantity(value: object) -> int | None:
     number = parse_number(value)
     if number is None or not number.is_integer():
@@ -265,6 +283,8 @@ def check_expense_row(sheet_name: str, row: int, record: dict[str, object]
         amount = parse_number(record["amount"])
         if amount is None:
             add("amount", number_problem(record["amount"]))
+        elif too_large(amount):
+            add("amount", "E116")
         elif amount <= 0:
             add("amount", "E110")
 
@@ -307,6 +327,8 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
         quantity = parse_quantity(record["quantity"])
         if quantity is None:
             add("quantity", "E103")
+        elif too_large(quantity):
+            add("quantity", "E116")
         elif quantity == 0:
             add("quantity", "E105")
 
@@ -315,6 +337,8 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
         unit_price = parse_number(record["unit_price"])
         if unit_price is None:
             add("unit_price", number_problem(record["unit_price"]))
+        elif too_large(unit_price):
+            add("unit_price", "E116")
         elif unit_price < 0:
             add("unit_price", "E107")
         elif unit_price == 0:
@@ -325,6 +349,8 @@ def check_row(sheet_name: str, row: int, record: dict[str, object],
         unit_cost = parse_number(record["unit_cost"])
         if unit_cost is None:
             add("unit_cost", number_problem(record["unit_cost"]))
+        elif too_large(unit_cost):
+            add("unit_cost", "E116")
         elif unit_cost < 0:
             add("unit_cost", "E107")
 

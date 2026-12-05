@@ -63,6 +63,7 @@ rejected, and the program stops if that does not add up.
 | E113 | order date before the `--from` date | the line belongs to an earlier report |
 | E114 | date sent as an Excel serial number, such as `45352` | the number is a date only if you know which date system the file used |
 | E115 | number with a decimal comma, such as `2,50` | `2,50` is 2.50 in Germany, but `1,234` is 1,234 in the UK, so the tool does not guess |
+| E116 | quantity, price, cost or expense amount of 10^15 (1,000,000,000,000,000) or more | Excel keeps only 15 significant digits, so such a number is a misread value (a barcode in the quantity column, or `1e30`), never a real sale |
 | W201 | customer_id blank (warning only) | the line still counts as revenue, but not for repeat customers |
 | W202 | unit_cost blank on a product line, in a file that has a unit_cost column (warning only) | the line still counts as revenue, but is left out of gross margin |
 
@@ -86,9 +87,21 @@ made-up file `tests/fixtures/synthetic_strict_rows.csv` checked with
 
 10 rows read = 3 accepted + 7 rejected, as always.
 
+**Numbers too large to be real (E116).** A cell holding `1e30` is a valid
+number to a computer, and in the quantity column it is even a whole number,
+so it passed every other check. Before E116 it stopped the whole build with
+an error (the database cannot store a whole number that big), and a price of
+`1e308` was accepted and made net revenue print as `inf`. The limit is 10^15
+because Excel keeps 15 significant digits: `999999999999999` (fifteen nines)
+is still kept, `1000000000000000` is rejected. The largest real quantity on
+the full UCI sheets is 80,995 and the largest price 53,594.36, so no real
+line comes near it. The sign does not matter: a cancellation of `-1e15`
+units is E116 too.
+
 Rows of the optional Expenses sheet (section 9) are checked the same way:
 a blank date, category or amount is E101, an unreadable date E102, an amount
-that is not a number E104 (E115 with a decimal comma), a date sent as a
+that is not a number E104 (E115 with a decimal comma, E116 when 10^15 or
+more), a date sent as a
 serial number E114, a row identical to an earlier one E108, plus E110
 and E111 above. Expense rows read = accepted + rejected too, and rejected
 expense rows are listed on the same Rejected Rows sheet.
@@ -1002,7 +1015,7 @@ rejected, 317 cancellation lines without a matching sale (-6,642.62), and
 17 of 23, 9 of 12 and 2 of 6 testable months unusual under the three rules,
 19 of 25 months flagged by at least one.
 
-**Definitions** is the last sheet: one row per term, 81 in all. Every KPI
+**Definitions** is the last sheet: one row per term, 82 in all. Every KPI
 on the Dashboard, the data period, the cash terms, the three flag rules and
 their five results, the data-quality counts and cancellation statuses, every
 validation code and every line type. Each row gives:

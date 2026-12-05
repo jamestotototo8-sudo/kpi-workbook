@@ -255,7 +255,7 @@ def test_definitions_in_plain_words_hand_checked(tmp_path):
 
 
 def test_each_term_is_defined_once_and_its_section_exists():
-    assert len(BY_TERM) == len(DEFINITIONS) == 81  # the count docs/HOW_IT_WORKS.md gives
+    assert len(BY_TERM) == len(DEFINITIONS) == 82  # the count docs/HOW_IT_WORKS.md gives
     headings = dict(re.findall(r"^## (\d+)\. (.+)$", HOW_IT_WORKS.read_text(), re.M))
     for d in DEFINITIONS:
         assert str(d.section) in headings, (d.term, d.section)
