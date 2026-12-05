@@ -4,7 +4,18 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+### Fixed
+- CI installs `libreoffice-draw` next to `libreoffice-calc`. On Ubuntu the
+  PNG export filter lives in the Draw package, so the sheet pictures failed
+  with "no export filter". `screenshot.py` now says which package to install
+  when LibreOffice reports that error.
+
 ### Added
+- `python scripts/screenshot_sheets.py` builds the UCI extract, recalculates
+  it in LibreOffice headless and saves the Dashboard (A1:Q50, with both
+  charts) and the first 30 rejected rows as `docs/dashboard.png` and
+  `docs/rejected_rows.png`, shown in the README. Each picture is LibreOffice's
+  print of a copy with the other sheets hidden; no cell is changed.
 - `benchmarks/bench.py --sheet NAME` (repeatable) measures each sheet of an
   .xlsx on its own and prints a Markdown table. Run on both full UCI year
   sheets (`benchmarks/results_full_uci.json`, in the README): 525,461 and

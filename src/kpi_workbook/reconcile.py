@@ -200,6 +200,13 @@ def find_soffice() -> str:
 def recalculate(path: str | Path, out_dir: str | Path, soffice: str | None = None,
                 timeout: int = 600) -> Path:
     """Recalculate `path` in LibreOffice and save the result as out_dir/<same name>."""
+    return convert(path, out_dir, "xlsx:Calc MS Excel 2007 XML", ".xlsx", soffice, timeout)
+
+
+def convert(path: str | Path, out_dir: str | Path, target: str, suffix: str,
+            soffice: str | None = None, timeout: int = 600) -> Path:
+    """Open `path` in LibreOffice, recalculate every formula, and save it with the
+    --convert-to `target` filter as out_dir/<same name><suffix>."""
     path, out_dir = Path(path).resolve(), Path(out_dir).resolve()
     if out_dir == path.parent:
         raise ValueError("out_dir must differ from the workbook's folder")
@@ -212,12 +219,12 @@ def recalculate(path: str | Path, out_dir: str | Path, soffice: str | None = Non
         user.mkdir()
         (user / "registrymodifications.xcu").write_text(_RECALC_SETTINGS, encoding="utf-8")
         cmd = [soffice, f"-env:UserInstallation={Path(profile).as_uri()}", "--headless",
-               "--norestore", "--nologo", "--convert-to", "xlsx:Calc MS Excel 2007 XML",
+               "--norestore", "--nologo", "--convert-to", target,
                "--outdir", str(out_dir), str(path)]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    out = out_dir / (path.stem + ".xlsx")
+    out = out_dir / (path.stem + suffix)
     if proc.returncode != 0 or not out.exists():
-        raise RuntimeError(f"LibreOffice could not recalculate {path.name} "
+        raise RuntimeError(f"LibreOffice could not convert {path.name} "
                            f"(exit {proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
     return out
 

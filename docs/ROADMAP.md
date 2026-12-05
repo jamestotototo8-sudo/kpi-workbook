@@ -56,7 +56,7 @@ own tests; numbers go into the README only after the code has produced them.
 16. **Measured results on the full UCI file, split by year sheet** (done: `bench.py --sheet`, benchmarks/results_full_uci.json)
    What: build each UCI year sheet (`--sheet`) from data/raw, record row counts, rejection counts by code and timing with benchmarks/bench.py, and put the table and command in the README. Why: the extract is 2%; the tool must show it handles the real 500k-line sheets. Done when: the README table comes from a committed results file produced by that command.
 
-17. **Screenshots of the Dashboard and Rejected Rows sheets**
+17. **Screenshots of the Dashboard and Rejected Rows sheets** (done: `screenshot.py`, `scripts/screenshot_sheets.py`, docs/dashboard.png, docs/rejected_rows.png)
    What: a script that converts the built workbook to PNG with LibreOffice headless (after recalculation) and commits docs/dashboard.png and docs/rejected_rows.png, embedded in the README. Why: readers should see the real workbook, not only terminal output. Done when: the images come from the script on the UCI extract and the README shows them.
 
 18. **Update the architecture diagram and add the CI badge**
