@@ -38,6 +38,8 @@ jobs:
         run: |
           kpi-workbook build tests/fixtures/synthetic_illustration_shop.xlsx --period-start 2024-01-01 --period-end 2024-04-30 --opening-balance 400 -o out/illustration.xlsx
           kpi-workbook reconcile tests/fixtures/synthetic_illustration_shop.xlsx --period-start 2024-01-01 --period-end 2024-04-30 --opening-balance 400 --workbook out/illustration.xlsx
+      - name: Pictures of the Dashboard and Rejected Rows sheets
+        run: python scripts/screenshot_sheets.py --workbook out/uci_sample_kpis.xlsx --out-dir out/png
       - name: Unusual-month flags on the real UCI extract
         run: python -m kpi_workbook.flags data/sample/online_retail_ii_sample.csv --mapping uci
       - name: Evaluate the flag rules on the Census retail series

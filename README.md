@@ -210,6 +210,7 @@ flowchart LR
 | `flags.py` | the three unusual-month rules on the monthly net revenue series, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |
 | `rule_eval.py` | run the three flag rules on the Census series; flags per 100 months, seasonal share, 2020 shock caught |
 | `reconcile.py` | recalculate the .xlsx in LibreOffice; compare each KPI cell with SQL; check the Summary copies; find error cells |
+| `screenshot.py` | picture one sheet of the built workbook as PNG: recalculate, hide the other sheets, set the print area, convert in LibreOffice |
 | `cli.py` | the `kpi-workbook` command |
 | `fetch.py` | download the public data and rebuild the committed extracts |
 
@@ -265,6 +266,34 @@ the shop's real totals; they show what the tool computes on real, messy rows.
 For the same reason most of its cancellations are unmatched: the extract keeps
 whole invoices chosen at random, so the invoice a cancellation undoes is
 usually not in it. The 317 unmatched lines measure the sampling, not the shop.
+
+### The workbook itself
+
+The two pictures below are the workbook built from the UCI extract, as
+LibreOffice prints it after recalculating every formula. They come from
+
+    python scripts/screenshot_sheets.py
+
+which builds the extract into a temporary file, recalculates it in
+LibreOffice headless, and for each sheet writes a copy with every other sheet
+hidden and one print area fitted to an A3 landscape page, then converts that
+copy to PNG (1588 x 1124 pixels). Only the view and print settings of the
+copy are changed; no cell, formula or chart is edited, and nothing is drawn
+by hand. Made with LibreOffice 26.8.3 on macOS; the script took about 8
+seconds. Text that is wider than its column is cut off at the column edge,
+as it is on screen in LibreOffice.
+
+The Dashboard (cells A1:Q50): the KPI table with the values the formulas
+give, the data-quality counts, and the two charts read from the Monthly
+sheet. The light last bar is the partial December 2011 (9 of 31 days).
+
+![Dashboard sheet of the workbook built from the UCI extract, recalculated in LibreOffice](docs/dashboard.png)
+
+Rejected Rows (cells A1:G31): the header and the first 30 of the 646
+rejected rows, each with its input row, column, code, reason and fix. For a
+duplicate line (E108) the value column names the earlier row it repeats.
+
+![First 30 rows of the Rejected Rows sheet of the workbook built from the UCI extract](docs/rejected_rows.png)
 
 The UCI file has no cost column, so `build` prints
 `gross margin: not available: no cost data` and the five margin cells of each
@@ -638,6 +667,8 @@ Requires Python 3.10 or newer.
     python -m kpi_workbook.flags my_sales.csv          # unusual-month flags, three rules
     kpi-workbook evaluate-rules                        # the three rules on the Census series
     python -m kpi_workbook.fetch                       # re-download the public data
+    python scripts/screenshot_sheets.py                # docs/dashboard.png and
+                                                       # docs/rejected_rows.png (needs LibreOffice)
 
 Open the workbook in Excel, LibreOffice or Google Sheets (File > Import). The
 KPI cells are formulas, so the spreadsheet program calculates them on opening.
