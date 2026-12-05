@@ -153,7 +153,16 @@ def screenshot(recalculated: str | Path, sheet: str, cell_range: str, out_png: s
     out_png = Path(out_png)
     with tempfile.TemporaryDirectory(prefix="kpi_shot_") as tmp:
         copy = isolate_sheet(recalculated, Path(tmp) / "sheet.xlsx", sheet, cell_range)
-        png = reconcile.convert(copy, Path(tmp) / "png", "png", ".png", soffice)
+        try:
+            png = reconcile.convert(copy, Path(tmp) / "png", "png", ".png", soffice)
+        except RuntimeError as err:
+            if "no export filter" not in str(err):
+                raise
+            # Ubuntu/Debian split LibreOffice into packages; the PNG export
+            # filter is in libreoffice-draw, not libreoffice-calc.
+            raise RuntimeError(f"{err}\nThis LibreOffice cannot export PNG. On Ubuntu "
+                               "or Debian install libreoffice-draw as well "
+                               "(apt install libreoffice-draw).") from err
         out_png.parent.mkdir(parents=True, exist_ok=True)
         out_png.write_bytes(png.read_bytes())
     return out_png

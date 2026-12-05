@@ -118,6 +118,27 @@ def test_readme_shots_name_real_sheets(tmp_path):
     assert set(screenshot.README_SHOTS) <= set(names)
 
 
+def test_missing_png_filter_says_what_to_install(tmp_path, monkeypatch):
+    """The message LibreOffice gave on Ubuntu with only libreoffice-calc."""
+    def no_filter(*args, **kwargs):
+        raise RuntimeError("LibreOffice could not convert sheet.xlsx (exit 1): "
+                           "Error: no export filter for sheet.png found, aborting.")
+    monkeypatch.setattr(screenshot.reconcile, "convert", no_filter)
+    path = small_book(tmp_path / "b.xlsx")
+    with pytest.raises(RuntimeError, match="install libreoffice-draw"):
+        screenshot.screenshot(path, "Dashboard", "A1:B2", tmp_path / "d.png", soffice="x")
+
+
+def test_other_conversion_errors_pass_through(tmp_path, monkeypatch):
+    def timeout(*args, **kwargs):
+        raise RuntimeError("LibreOffice could not convert sheet.xlsx (exit 81): crash")
+    monkeypatch.setattr(screenshot.reconcile, "convert", timeout)
+    path = small_book(tmp_path / "b.xlsx")
+    with pytest.raises(RuntimeError) as err:
+        screenshot.screenshot(path, "Dashboard", "A1:B2", tmp_path / "d.png", soffice="x")
+    assert "libreoffice-draw" not in str(err.value)
+
+
 # ---- real pictures, LibreOffice needed -------------------------------------
 
 def test_pictures_of_a_built_workbook(tmp_path):

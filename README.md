@@ -280,7 +280,9 @@ hidden and one print area fitted to an A3 landscape page, then converts that
 copy to PNG (1588 x 1124 pixels). Only the view and print settings of the
 copy are changed; no cell, formula or chart is edited, and nothing is drawn
 by hand. Made with LibreOffice 26.8.3 on macOS; the script took about 8
-seconds. Text that is wider than its column is cut off at the column edge,
+seconds. On Ubuntu or Debian the PNG export needs `libreoffice-draw` as well
+as `libreoffice-calc` (without it LibreOffice stops with "no export filter");
+CI installs both and runs the script on every push and pull request. Text that is wider than its column is cut off at the column edge,
 as it is on screen in LibreOffice.
 
 The Dashboard (cells A1:Q50): the KPI table with the values the formulas

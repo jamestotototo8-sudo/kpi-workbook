@@ -4,6 +4,12 @@ All notable changes to this project are listed here.
 
 ## [Unreleased]
 
+### Fixed
+- CI installs `libreoffice-draw` next to `libreoffice-calc`. On Ubuntu the
+  PNG export filter lives in the Draw package, so the sheet pictures failed
+  with "no export filter". `screenshot.py` now says which package to install
+  when LibreOffice reports that error.
+
 ### Added
 - `python scripts/screenshot_sheets.py` builds the UCI extract, recalculates
   it in LibreOffice headless and saves the Dashboard (A1:Q50, with both
