@@ -9,7 +9,7 @@ All notable changes to this project are listed here.
   is now rejected as E116 with the row, column and a fix. Before, a quantity
   of `1e30` stopped `build` with a Python traceback (SQLite could not store
   it) and a price of `1e308` made net revenue print as `inf`.
-  The Definitions sheet has 82 rows.
+  The Definitions sheet has 82 rows. (#44)
 
 ## [1.0.0] - 2026-12-04
 

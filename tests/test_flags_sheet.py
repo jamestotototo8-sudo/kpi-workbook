@@ -19,9 +19,9 @@ from openpyxl import Workbook, load_workbook
 from kpi_workbook import flags, kpi_sql
 from kpi_workbook.clean import clean
 from kpi_workbook.flags import Point
+from kpi_workbook.monthly_sheet import FLAG_HEADERS, NO_FLAGS, write_flags
 from kpi_workbook.reader import read_sheet
-from kpi_workbook.workbook import (FLAG_HEADERS, NO_FLAGS, _write_flags,
-                                   build_workbook)
+from kpi_workbook.workbook import build_workbook
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MOM_TEXT = ("Month over month: unusual when net revenue is at least 25% above or "
@@ -115,7 +115,7 @@ def test_median_mad_flag_shows_median_mad_and_score(tmp_path):
 def test_no_flag_writes_a_sentence_not_an_empty_sheet():
     ws = Workbook().active
     series = [Point("2024-01", 100), Point("2024-02", 110), Point("2024-03", 100)]
-    assert _write_flags(ws, series, flags.all_flags(series)) == 1
+    assert write_flags(ws, series, flags.all_flags(series)) == 1
     assert ws["A2"].value == NO_FLAGS
     assert [ws.cell(5, c).value for c in range(1, 7)] == ["mom", 0, 2, 1, 0, 0]
 

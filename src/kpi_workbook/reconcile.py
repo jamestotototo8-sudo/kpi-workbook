@@ -47,8 +47,8 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from .kpi_sql import LineTypeTotal, MonthKpi, Totals, latest_full_month
-from .workbook import (CASH_FIELDS, CHART_GROWTH_COLUMN, NO_COST_DATA, NOT_AVAILABLE,
-                       cash_not_available)
+from .monthly_sheet import CHART_GROWTH_COLUMN
+from .sheet_cells import CASH_FIELDS, NO_COST_DATA, NOT_AVAILABLE, cash_not_available
 
 TOLERANCE = 0.005
 MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"

@@ -33,10 +33,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .clean import CleanResult
+from .data_sheets import REJECTED_HEADERS, rejected_records
 from .expenses import ExpenseResult
 from .kpi_sql import MonthKpi, Period, Totals, latest_full_month
-from .workbook import NO_COST_DATA, NOT_AVAILABLE, REJECTED_HEADERS, cash_not_available, \
-    rejected_records
+from .sheet_cells import NO_COST_DATA, NOT_AVAILABLE, cash_not_available
 
 DANGEROUS_STARTS = ("=", "+", "-", "@", "\t", "\r")
 ESCAPE = "'"
