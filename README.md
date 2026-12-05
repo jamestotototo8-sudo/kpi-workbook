@@ -533,6 +533,71 @@ That is about 7,800 lines per second for the whole pipeline; writing the
 .xlsx takes most of the time. The customer views and the six customer columns
 on Clean Data made the run about 0.75 seconds slower than before (1.664).
 
+### The full UCI file, one year sheet at a time
+
+The extract above is about 2% of the data. The full file (`data/raw/`, from
+`python -m kpi_workbook.fetch`, not committed) has two sheets of real invoice
+lines, each about 530,000 rows. Each sheet was put through the whole
+pipeline on its own (read the .xlsx, validate and clean, SQL KPIs, write the
+workbook), three times, with:
+
+    python benchmarks/bench.py --input data/raw/online_retail_II.xlsx --sheet "Year 2009-2010" --sheet "Year 2010-2011" --repeats 3 --output benchmarks/results_full_uci.json
+
+The table is printed by that command from `benchmarks/results_full_uci.json`
+(committed; a test checks that this README table equals it). Python
+3.12.14, macOS on Apple silicon (M3 Ultra); peak memory of the whole run
+4,584.7 MB.
+
+| measure | Year 2009-2010 | Year 2010-2011 |
+|---|---|---|
+| rows read | 525,461 | 541,910 |
+| accepted | 514,911 | 534,130 |
+| rejected | 10,550 | 7,780 |
+| rejected E106 | 3,687 | 2,515 |
+| rejected E107 | 3 | 2 |
+| rejected E108 | 6,859 | 5,263 |
+| rejected E109 | 1 | 0 |
+| warning W201 (kept) | 104,179 | 132,565 |
+| calendar months | 13 | 13 |
+| net revenue (GBP) | 9,709,380.58 | 9,984,778.64 |
+| orders | 20,573 | 19,773 |
+| read, median seconds | 7.8 | 8.0 |
+| validate and clean, median seconds | 2.0 | 2.2 |
+| SQL KPIs, median seconds | 9.4 | 10.0 |
+| write workbook, median seconds | 67.4 | 72.2 |
+| total, median seconds | 86.7 | 92.4 |
+| lines per second | 6,060 | 5,865 |
+
+What the counts say:
+
+- Rows read equal accepted plus rejected on both sheets. The counts equal
+  those printed by `kpi-workbook validate ... --sheet NAME --max-messages 0`.
+- 2.0% of the 2009-2010 lines and 1.4% of the 2010-2011 lines are rejected.
+  Most are exact duplicate lines (E108: 6,859 and 5,263), then zero-price
+  lines (E106: 3,687 and 2,515). On the Rejected Rows sheet of 2010-2011
+  almost all E106 lines have no customer ID, and most have a blank
+  description or a stock note such as "check", "damaged" or "found": they
+  look like stock movements, not sales.
+- The few E107 lines are "Adjust bad debt" entries with a negative unit
+  price (the largest is -53,594.36); E109 is one manual credit line (`C`
+  order, product `M`) with a positive quantity. Both are listed with their
+  row on the Rejected Rows sheet after `build`.
+- None of E101-E105 or E110-E115 fires on the real sheets, so those paths
+  rest on the made-up fixtures.
+- About one accepted line in five (20.2% and 24.8%, W201) has no customer
+  ID. Those lines stay in revenue; they are left out of the repeat-customer
+  rate.
+
+Speed: about 6,000 lines per second for the whole pipeline (7,800 on the
+extract), so a year sheet takes about one and a half minutes. Writing the
+workbook is about 78% of the time; reading the .xlsx and checking every row
+together take about 10 seconds. With 28 times the lines of the extract the
+run takes about 36 times as long, so each line costs about 30% more.
+Memory matters more than time: the process peaked at about 4.6 GB. The tool
+keeps the whole sheet in memory (the raw rows, the accepted lines, the
+SQLite tables and the workbook being written), so a laptop with 8 GB may
+need to close other programs to build a full year sheet.
+
 ## How to run
 
 Requires Python 3.10 or newer.
@@ -567,6 +632,9 @@ Requires Python 3.10 or newer.
     pytest -q                                          # tests, offline (recalculation tests
                                                        # are skipped without LibreOffice)
     python benchmarks/bench.py                         # timing on the real extract
+    python benchmarks/bench.py --input data/raw/online_retail_II.xlsx --sheet "Year 2009-2010" \
+        --sheet "Year 2010-2011" --repeats 3 --output benchmarks/results_full_uci.json
+                                                       # each full UCI year sheet on its own
     python -m kpi_workbook.flags my_sales.csv          # unusual-month flags, three rules
     kpi-workbook evaluate-rules                        # the three rules on the Census series
     python -m kpi_workbook.fetch                       # re-download the public data
@@ -646,7 +714,8 @@ KPI cells are formulas, so the spreadsheet program calculates them on opening.
   a voucher is income only when it is redeemed; the data does not show that.
 - An Excel sheet holds at most 1,048,575 data rows. The full UCI file has
   1,067,371 lines, so it must be split by period before `build`; the tool
-  refuses with a clear message instead of writing a broken file.
+  refuses with a clear message instead of writing a broken file. Each year sheet
+  fits on its own (timings in the full-file table under Results).
 - Only `YYYY-MM-DD` dates (optionally with a time) are accepted in text files,
   on purpose: `05/01/2024` is ambiguous.
 - Duplicate detection treats lines identical in every column as copies. A real

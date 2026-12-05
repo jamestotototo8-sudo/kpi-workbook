@@ -53,7 +53,7 @@ own tests; numbers go into the README only after the code has produced them.
 15. **Synthetic illustration with cost and expenses, clearly labelled** (done: `scripts/make_synthetic_illustration.py`, tests/fixtures/synthetic_illustration_shop.xlsx, docs/illustration_build_output.png)
    What: tests/fixtures/synthetic_illustration_*.xlsx in the template, labelled made-up, and a README section showing margin and cash working on it. Why: the UCI data has no cost or expenses, so the margin and cash paths need a visible example. Done when: the build output is captured and the README says plainly that no findings come from it.
 
-16. **Measured results on the full UCI file, split by year sheet**
+16. **Measured results on the full UCI file, split by year sheet** (done: `bench.py --sheet`, benchmarks/results_full_uci.json)
    What: build each UCI year sheet (`--sheet`) from data/raw, record row counts, rejection counts by code and timing with benchmarks/bench.py, and put the table and command in the README. Why: the extract is 2%; the tool must show it handles the real 500k-line sheets. Done when: the README table comes from a committed results file produced by that command.
 
 17. **Screenshots of the Dashboard and Rejected Rows sheets**
