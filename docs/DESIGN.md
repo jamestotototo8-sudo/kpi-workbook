@@ -29,7 +29,7 @@ cli-tool; UI: spreadsheet; stack: Python, openpyxl (reading, formulas, native Ex
 ## Modules
 - template: documented sales and expense column definitions, a blank template generator, and column mapping for the UCI file
 - fetch: downloads the two public files, records checksums, and builds a small committed sample with attribution
-- validate: type, date, range, duplicate and cancellation checks with row-level error codes and plain-language fixes
+- validate: type, date, range, duplicate and cancellation checks with row-level error codes and plain-language fixes, including future dates, dates before --from, Excel serial dates and decimal commas
 - clean: quarantines bad rows, nets returns and keeps a row-count reconciliation from input to output
 - kpi_sql: SQLite views for revenue, gross margin, average order value, repeat-customer rate, month-over-month growth and cash in/out with running balance
 - flags: stated rules (fixed month-over-month threshold, year-over-year change, median/MAD on year-over-year change), with partial months marked and excluded

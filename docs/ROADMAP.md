@@ -47,7 +47,7 @@ own tests; numbers go into the README only after the code has produced them.
 13. **Export cleaned data and rejected rows as CSV with formula escaping** (done: `export.py`, `build --export-csv DIR`, tests/test_export.py)
    What: `build --export-csv DIR` writes clean_data.csv, rejected_rows.csv and summary.csv; text cells starting with = + - @ are prefixed with an apostrophe in CSV. Why: some users load results into other tools; CSV injection must not be possible. Done when: round-trip tests show identical values and escaped dangerous strings.
 
-14. **Stricter validation: future dates, Excel serial dates and decimal commas**
+14. **Stricter validation: future dates, Excel serial dates and decimal commas** (done: codes E112-E115, `--from`, `--run-date`, tests/test_strict_validation.py)
    What: new codes for dates after the run date or before a --from date, numbers sent as Excel date serials, and '2,50' decimal-comma prices, each with row, column and fix. Why: these are common in exports from European or POS systems. Done when: one malformed fixture per new code asserts the row, column and message, and row conservation still holds.
 
 15. **Synthetic illustration with cost and expenses, clearly labelled**
