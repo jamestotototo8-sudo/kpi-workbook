@@ -29,15 +29,22 @@ cli-tool; UI: spreadsheet; stack: Python, openpyxl (reading, formulas, native Ex
 ## Modules
 - template: documented sales and expense column definitions, a blank template generator, and column mapping for the UCI file
 - fetch: downloads the two public files, records checksums, and builds a small committed sample with attribution
+- reader: reads CSV or the first (or named) sheet of an .xlsx into raw rows, values left as the file gives them
+- line_types: labels each line product, postage, discount, adjustment, fee or test from its product_id, with the reason
 - validate: type, date, range, duplicate and cancellation checks with row-level error codes and plain-language fixes, including future dates, dates before --from, Excel serial dates and decimal commas
 - clean: quarantines bad rows, nets returns and keeps a row-count reconciliation from input to output
-- kpi_sql: SQLite views for revenue, gross margin, average order value, repeat-customer rate, month-over-month growth and cash in/out with running balance
+- expenses: finds the expense rows (Expenses sheet or --expenses), checks each and quarantines bad ones with row conservation
+- cancellations: matches each cancellation unit by unit to earlier sales of the same product and customer; lists the unmatched ones
+- kpi_sql: SQLite views for revenue, gross margin, average order value, repeat-customer rate, month-over-month growth and cash in/out with running balance (the monthly_cash_flow, monthly_cash and totals_cash views; there is no separate cash module)
 - flags: stated rules (fixed month-over-month threshold, year-over-year change, median/MAD on year-over-year change), with partial months marked and excluded
 - rule_eval: compares the flag rules on the Census series and writes the findings
 - workbook: builds the Dashboard, Summary, Monthly, Flags, Clean Data, Rejected Rows and Definitions sheets with live formulas and charts, escaping text that could be read as a formula
+- definitions: every KPI, rule, code and line type in plain words for the Definitions sheet
 - export: writes the cleaned data, rejected rows and KPI totals as CSV, with formula-like text escaped by an apostrophe
-- reconcile: recalculates the workbook and compares each KPI cell with the SQL result
+- reconcile: recalculates the workbook in LibreOffice headless and compares each KPI cell, including the cash cells, with the SQL result; checks the Summary copies and scans for error cells
+- screenshot: pictures one sheet of the built workbook as PNG through LibreOffice for the README
 - cli: template, validate, build, evaluate-rules and reconcile commands
+- __main__: lets `python -m kpi_workbook` run the same command
 - docs/HOW_IT_WORKS.md: each KPI and rule with a worked example a business student can explain
 
 ## Results to measure
