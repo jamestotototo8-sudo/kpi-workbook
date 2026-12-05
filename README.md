@@ -183,13 +183,21 @@ flowchart LR
     Q --> CASH
     OB["--opening-balance"] --> CASH
     Q --> FL[flags.py<br/>MoM, YoY, median/MAD<br/>unusual-month rules]
-    C --> W[workbook.py<br/>Summary, Dashboard, Monthly, Flags,<br/>Line Types, Clean Data, Expenses,<br/>Rejected Rows, Unmatched Cancellations,<br/>Definitions]
+    C --> W[workbook.py<br/>creates the sheets in order,<br/>calls each sheet writer]
     Q --> W
     CASH --> W
     FL --> W
     CA --> W
     E --> W
-    D[definitions.py<br/>every KPI and rule<br/>in plain words] --> W
+    SC[sheet_cells.py<br/>n/a texts, formats,<br/>text kept as text] --> DS
+    DS[data_sheets.py<br/>Clean Data, Expenses,<br/>Line Types, Rejected Rows,<br/>Unmatched Cancellations] --> W
+    DS --> MS[monthly_sheet.py<br/>Monthly, Flags]
+    MS --> W
+    MS --> RS[report_sheets.py<br/>Dashboard, Summary,<br/>Definitions]
+    D[definitions.py<br/>every KPI and rule<br/>in plain words] --> RS
+    RS --> W
+    MS --> CH[charts.py<br/>revenue bar chart,<br/>growth line chart]
+    CH --> W
     C --> EX[export.py<br/>clean data, rejected rows,<br/>summary as escaped CSV]
     Q --> EX
     EX --> CSV[[CSV files]]
@@ -224,7 +232,12 @@ cash out and a running balance.
 | `expenses.py` | find the expense rows (Expenses sheet or `--expenses`); accept or reject each; check counts add up |
 | `cancellations.py` | match each cancellation to earlier sales of the same product and customer; count and value the rest |
 | `kpi_sql.py` | load lines and expenses into SQLite; monthly KPIs, gross margin, repeat customers, partial months, year-over-year growth, totals and line-type totals as SQL views; the cash views (`monthly_cash_flow`, `monthly_cash`, `totals_cash`) give cash in, cash out and the running balance |
-| `workbook.py` | write the .xlsx with formulas, the printable Summary and the Definitions sheet; write input text safely as text |
+| `workbook.py` | `build_workbook`: create the sheets in order and hand each sheet writer the rows the others need |
+| `sheet_cells.py` | what every sheet writer shares: the 'not available' texts, number formats, header style, the Dashboard cells Monthly reads; write input text safely as text |
+| `data_sheets.py` | the sheets that list one record per row: Clean Data (the ranges every KPI formula reads), Expenses, Line Types, Rejected Rows, Unmatched Cancellations |
+| `monthly_sheet.py` | the Monthly sheet (one formula row per month, including the cash columns) and the Flags sheet it counts |
+| `report_sheets.py` | the Dashboard, the printable one-page Summary and the Definitions sheet |
+| `charts.py` | the two native Dashboard charts, drawn from Monthly cell ranges |
 | `export.py` | write clean_data.csv, rejected_rows.csv and summary.csv; escape formula-like text; read them back |
 | `definitions.py` | each KPI, rule, code and line type in plain words, with its HOW_IT_WORKS section |
 | `flags.py` | the three unusual-month rules on the monthly net revenue series, partial months not tested, written to the Flags sheet; `python -m kpi_workbook.flags FILE` prints them |

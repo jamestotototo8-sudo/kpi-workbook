@@ -38,7 +38,12 @@ cli-tool; UI: spreadsheet; stack: Python, openpyxl (reading, formulas, native Ex
 - kpi_sql: SQLite views for revenue, gross margin, average order value, repeat-customer rate, month-over-month growth and cash in/out with running balance (the monthly_cash_flow, monthly_cash and totals_cash views; there is no separate cash module)
 - flags: stated rules (fixed month-over-month threshold, year-over-year change, median/MAD on year-over-year change), with partial months marked and excluded
 - rule_eval: compares the flag rules on the Census series and writes the findings
-- workbook: builds the Dashboard, Summary, Monthly, Flags, Clean Data, Rejected Rows and Definitions sheets with live formulas and charts, escaping text that could be read as a formula
+- workbook: builds the workbook: creates the Summary, Dashboard, Monthly, Flags, Line Types, Clean Data, Expenses, Rejected Rows, Unmatched Cancellations and Definitions sheets in order and calls the module that writes each one
+- sheet_cells: what every sheet writer shares: 'not available' texts, number formats, header style and put_text, which stores input text as text so it can never run as a formula
+- data_sheets: the record sheets (Clean Data, Expenses, Line Types, Rejected Rows, Unmatched Cancellations) and the Clean Data ranges the KPI formulas read
+- monthly_sheet: the Monthly sheet of live KPI and cash formulas and the Flags sheet it counts
+- report_sheets: the Dashboard, the one-page Summary and the Definitions sheet
+- charts: the native Excel charts on the Dashboard, reading Monthly cell ranges
 - definitions: every KPI, rule, code and line type in plain words for the Definitions sheet
 - export: writes the cleaned data, rejected rows and KPI totals as CSV, with formula-like text escaped by an apostrophe
 - reconcile: recalculates the workbook in LibreOffice headless and compares each KPI cell, including the cash cells, with the SQL result; checks the Summary copies and scans for error cells

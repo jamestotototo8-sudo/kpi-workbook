@@ -15,8 +15,9 @@ from .export import export_csv
 from .expenses import ExpenseResult, clean_expenses, expense_source, read_expenses
 from .reconcile import TOLERANCE, LibreOfficeNotFound, reconcile
 from .reader import read_sheet
+from .sheet_cells import NO_COST_DATA, cash_not_available
 from .template import MAPPINGS, write_blank_template
-from .workbook import NO_COST_DATA, build_workbook, cash_not_available
+from .workbook import build_workbook
 
 EXIT_OK, EXIT_FILE_UNUSABLE, EXIT_ROWS_REJECTED = 0, 2, 3
 EXIT_NOT_RECONCILED, EXIT_NO_LIBREOFFICE = 4, 5
